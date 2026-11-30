@@ -1224,14 +1224,15 @@ ${formatMidiasForLlm(midiaRows)}
   const { campanhaRows } = partitionContextosIdentidade(contextoRows);
   const hint = resolveActivePedidoHint(history, { proposal: post_context_proposal });
 
-  const derived = deriveFraseNaImagemFromHistory(history, campanhaRows);
-  const explicitFrase = extractFraseFromUserText(hint);
-  if (derived && explicitFrase) {
-    post_context_proposal.frase_na_imagem = derived;
+  const explicitFrase =
+    extractFraseFromUserText(recentUserTexts(history, 1).join(" ")) ||
+    extractFraseFromUserText(hint);
+  if (explicitFrase) {
+    post_context_proposal.frase_na_imagem = explicitFrase;
     if (!post_context_proposal.facts_for_image || typeof post_context_proposal.facts_for_image !== "object") {
       post_context_proposal.facts_for_image = {};
     }
-    post_context_proposal.facts_for_image.frase_na_imagem = derived;
+    post_context_proposal.facts_for_image.frase_na_imagem = explicitFrase;
   } else if (!explicitFrase) {
     post_context_proposal.frase_na_imagem = "";
   }

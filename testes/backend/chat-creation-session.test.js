@@ -47,6 +47,25 @@ describe("criação — interpretação contínua", () => {
     assert.doesNotMatch(terms, /photorealistic|premium|clean/i);
   });
 
+  it("«somente este sábado» não vira produto; vale a bola de futevôlei", () => {
+    const msg =
+      "faça um post com a bola de futevolei: Promoção da bola de futevolei de R$ 300 por apenas R$ 175. Frase: Desconto imperdivel pra voce jogar futevolei com a sua bola, bola de futevolei por apenas R$ 175, somente este sabado";
+    const t = parseCreationTurn(msg);
+    assert.doesNotMatch(String(t.productQuery || ""), /sabado/i);
+    assert.match(String(t.productQuery || ""), /bola|futevolei/i);
+  });
+
+  it("«de R$ 300 por apenas R$ 175» entra na oferta com o preço promocional", () => {
+    const msg =
+      "faça um post com a bola de futevolei: Promoção da bola de futevolei de R$ 300 por apenas R$ 175. Frase: Desconto imperdivel pra voce jogar futevolei com a sua bola, bola de futevolei por apenas R$ 175, somente este sabado";
+    const t = parseCreationTurn(msg);
+    assert.match(String(t.offer || ""), /175/);
+    assert.match(String(t.offer || ""), /300/);
+    const hint = composeCreationPedidoHint([{ role: "user", content: msg }]);
+    assert.match(hint, /175/);
+    assert.doesNotMatch(hint, /^[^1]*R\$\s*300\s*$/);
+  });
+
   it("parseCreationTurn: mensagem completa em categorias", () => {
     const t = parseCreationTurn(
       "faz uma promoção de natal do Powerade, 1 por 10 e 3 por 20, estilo photorealistic e preço grande",
@@ -82,6 +101,16 @@ describe("criação — interpretação contínua", () => {
     state = mergeCreationState(state, parseCreationTurn("deixa os preços em evidência"));
     assert.match(state.destaque, /pre[cç]o/i);
     assert.match(state.produto, /powerade/i);
+  });
+
+  it("escolha curta de produto no briefing não pula o acervo", () => {
+    const history = [
+      {
+        role: "user",
+        content: "Faça um post de promocao da pizza de marguerita grande por 45 reais",
+      },
+    ];
+    assert.equal(shouldSkipAcervoForCreationFollowUp("pizza de queijo", history), false);
   });
 
   it("fluxo 2: agora mais premium não busca produto premium", () => {

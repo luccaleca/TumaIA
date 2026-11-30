@@ -32,6 +32,7 @@ import { env, isCloudChatLlm } from "../config.js";
 import {
   shouldPreferImageBriefingOverAcervo,
   isCatalogListingRequest,
+  isBareProductSelection,
 } from "./chatCreationInterpret.js";
 
 
@@ -133,6 +134,18 @@ export function analyzeChatTurn(question, history = [], ctx = {}) {
     !isCatalogListingRequest(q) &&
     (wantsImageRoute || shouldPreferImageBriefingOverAcervo(q, history))
   ) {
+    if (isBareProductSelection(q)) {
+      return {
+        route: "acervo",
+        topics: [...new Set([...topics, "POST", "ARTE"])],
+        identityAnswer: null,
+        acervo: acervoEarly,
+        chat_mode: null,
+        includeAcervoInPrompt: false,
+        needsProductGuard: false,
+        wantsImageRoute: true,
+      };
+    }
     return {
       route: "llm_light",
       topics: [...new Set([...topics, "POST", "ARTE"])],
@@ -141,6 +154,21 @@ export function analyzeChatTurn(question, history = [], ctx = {}) {
       chat_mode: "conversa_aberta",
       includeAcervoInPrompt: true,
       needsProductGuard: true,
+      wantsImageRoute: true,
+    };
+  }
+  if (
+    isBareProductSelection(q) &&
+    (wantsImageRoute || shouldPreferImageBriefingOverAcervo(q, history))
+  ) {
+    return {
+      route: "acervo",
+      topics: [...new Set([...topics, "POST", "ARTE"])],
+      identityAnswer: null,
+      acervo: acervoEarly.kind !== "NONE" ? acervoEarly : { kind: "INFO_PRODUTO", termo: q },
+      chat_mode: null,
+      includeAcervoInPrompt: false,
+      needsProductGuard: false,
       wantsImageRoute: true,
     };
   }

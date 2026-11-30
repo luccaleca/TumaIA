@@ -1,12 +1,21 @@
 /** Edição incremental da prévia gerada. */
 const IMAGE_REVISION_INSTRUCTIONS_RE = /^quero\s+alterar\s+a\s+imagem\s*:\s*(.+)$/is;
 
-/** Regerar legenda com instruções do usuário. */
-const CAPTION_REVISION_INSTRUCTIONS_RE = /^quero\s+alterar\s+a\s+legenda\s*:\s*(.+)$/is;
+/** Regerar legenda com instruções do usuário (aceita lengeda/legend). */
+const LEGENDA_TYPO = "(?:legenda|lengeda|legena|legend)";
+const CAPTION_REVISION_INSTRUCTIONS_RE = new RegExp(
+  `^(?:quero\\s+)?(?:alterar|mudar)\\s+(?:a\\s+)?${LEGENDA_TYPO}\\s*:\\s*(.+)$`,
+  "is",
+);
 
-const GENERATE_CAPTION_RE = /^gerar\s+legenda\s*[!.?]*$/i;
-const PUBLISH_INSTAGRAM_RE = /^publicar\s+no\s+instagram\s*[!.?]*$/i;
-const ADJUST_CAPTION_PROMPT_RE = /^(?:alterar|mudar)\s+legenda\s*[!.?]*$/i;
+const GENERATE_CAPTION_RE = new RegExp(`^gerar\\s+${LEGENDA_TYPO}\\s*[!.?]*$`, "i");
+/** Aceita "publicar no instagram", "publicar instagram", "publicar no insta" e typos comuns (instragram). */
+const PUBLISH_INSTAGRAM_RE =
+  /^publica(?:r)?(?:\s+no)?\s+inst(?:r?agram|agran|a)\s*[!.?]*$/i;
+const ADJUST_CAPTION_PROMPT_RE = new RegExp(
+  `^(?:quero\\s+)?(?:alterar|mudar)\\s+(?:a\\s+)?${LEGENDA_TYPO}\\s*[!.?]*$`,
+  "i",
+);
 const REVISE_IMAGE_PROMPT_RE = /^alterar\s+imagem\s*[!.?]*$/i;
 
 /**

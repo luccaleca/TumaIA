@@ -235,8 +235,8 @@ export async function processChatMessage(input) {
     }
     if (directQuick) return directQuick;
 
-    // Demo: não usar fast-path cloud sem marca/acervo/contexto UI.
-    if (!demo) {
+    // Pedido/follow-up de arte: não deixar o agente cloud responder no lugar do briefing.
+    if (!demo && !route_image_generation_quick) {
       const cloudFast = await tryCloudLlmFastPath(
         {
           question,

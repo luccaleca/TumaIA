@@ -56,6 +56,14 @@ describe("ajustes do cliente no cartão de confirmação", () => {
     assert.doesNotMatch(prompt, /R\$ ?49/);
   });
 
+  it("preco_destaque entra no pedido sem apagar o de/por", () => {
+    const out = aplicarAjustesDoCliente("de R$ 300 por apenas R$ 175", "frase", {
+      preco_destaque: "R$ 175",
+    });
+    assert.match(out.pedido, /R\$ 300/);
+    assert.match(out.pedido, /Preço em destaque na arte: R\$ 175/);
+  });
+
   it("sem edição o prompt continua usando o pedido original", () => {
     const prompt = buildIntegratedProductImagePrompt(
       HISTORY,

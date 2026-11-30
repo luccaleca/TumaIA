@@ -14,6 +14,54 @@ import {
 } from "./imageHeadline.js";
 import { chatCompletionJson, resolveTextProvider } from "./textCompletionService.js";
 
+const CAPTION_INSTRUCTION_START =
+  /^(deixe|deixar|torne|tornar|faça|faca|fazer|fica|ficar|mais\s+|menos\s+|sem\s+|coloque|colocar|tire|tirar|mude|mudar|altere|alterar|enxugue|resuma|reescreva|formalize)\b/i;
+
+function captionWordSet(text) {
+  return new Set(
+    String(text || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/#\w+/g, " ")
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3),
+  );
+}
+
+function wordOverlapRatio(a, b) {
+  const sa = captionWordSet(a);
+  const sb = captionWordSet(b);
+  if (!sa.size || !sb.size) return 0;
+  let hit = 0;
+  for (const w of sa) {
+    if (sb.has(w)) hit += 1;
+  }
+  return hit / Math.min(sa.size, sb.size);
+}
+
+/**
+ * O cliente colou a legenda pronta (em vez de uma instrução tipo «mais curta»).
+ * @param {string} text
+ * @param {string} [previousCaption]
+ */
+export function looksLikeCaptionReplacement(text, previousCaption = "") {
+  const t = String(text || "").trim();
+  if (t.length < 24) return false;
+
+  const hasHashtag = /#\w{2,}/.test(t);
+  const hasBreak = /\n/.test(t);
+  const overlap = wordOverlapRatio(t, previousCaption);
+
+  if (overlap >= 0.35) return true;
+  if ((hasHashtag || hasBreak) && t.length >= 40) return true;
+
+  if (CAPTION_INSTRUCTION_START.test(t) && !hasHashtag && !hasBreak) return false;
+
+  if (t.length >= 80 && /[.!?…]/.test(t)) return true;
+  return false;
+}
+
 /**
  * @param {{
  *   history: Array<{ role: string, content: string }>,
@@ -85,7 +133,7 @@ Regras:
 3) Complemente a imagem — não descreva pixel a pixel o que está na foto.
 4) Se houver preço na imagem, a legenda pode reforçar a oferta sem copiar só números secos.
 5) Não invente produtos que não foram citados no pedido ou na lista acima.
-${revision ? "6) Aplique os ajustes pedidos pelo cliente mantendo tom da marca." : ""}
+${revision ? "6) Ajuste pedido: se for instrução (mais curta, mais formal), reescreva. Se o cliente colou um texto pronto de post, use esse texto." : ""}
 `.trim();
 }
 
@@ -133,6 +181,15 @@ export function separarHashtagsDaLegenda(legenda, hashtags, limite = 12) {
  * }} opts
  */
 export async function generatePostCaption(opts) {
+  const revisionEarly = String(opts.revisionInstructions || "").trim();
+  const previousEarly = String(opts.previousCaption || "").trim();
+  if (revisionEarly && looksLikeCaptionReplacement(revisionEarly, previousEarly)) {
+    const reused = separarHashtagsDaLegenda(revisionEarly, [], opts.limiteHashtags ?? 12);
+    if (reused.legenda) {
+      return { legenda: reused.legenda, hashtags: reused.hashtags, model: "user" };
+    }
+  }
+
   const provider = resolveTextProvider();
   if (
     provider === "ollama" &&

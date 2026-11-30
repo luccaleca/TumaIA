@@ -40,6 +40,46 @@ describe("imageHeadline — frase na imagem", () => {
     assert.equal(frase, "TumaIA entende seu negócio");
   });
 
+  it("mantém a frase pedida pelo cliente, sem cortar no meio nem pôr reticências", () => {
+    const frase = extractFraseFromUserText(
+      "faça um post com a bola de futevolei: Promoção da bola de futevolei de R$ 300 por apenas R$ 175. Frase: Desconto imperdivel pra voce jogar futevolei com a sua bola, bola de futevolei por apenas R$ 175, somente este sabado",
+    );
+    assert.match(frase, /Desconto imperdivel pra voce jogar futevolei com a sua bola/i);
+    assert.match(frase, /somente este sabado/i);
+    assert.doesNotMatch(frase, /…/);
+  });
+
+  it("«de R$ 300 por apenas R$ 175» é o par promocional, não só o 300", () => {
+    const pricing = extractPromoPricing(
+      "Promoção da bola de futevolei de R$ 300 por apenas R$ 175, somente este sabado",
+    );
+    assert.ok(pricing);
+    assert.match(pricing.display, /300/);
+    assert.match(pricing.display, /175/);
+  });
+
+  it("Frase: explícita vence o atalho de Natal", () => {
+    const history = [
+      {
+        role: "user",
+        content:
+          "faça um post com o capacete de ciclismo: Promoção de natal do capacete de ciclismo por apenas R$ 95. Frase: Ou invés de gorro de natal use seu capacete de natal",
+      },
+    ];
+    const frase = deriveFraseNaImagemFromHistory(history, []);
+    assert.match(frase, /gorro de natal/i);
+    assert.match(frase, /capacete de natal/i);
+    assert.doesNotMatch(frase, /Feliz Natal/i);
+  });
+
+  it("sem Frase: explícita, promoção de natal ainda sugere Feliz Natal", () => {
+    const frase = deriveFraseNaImagemFromHistory(
+      [{ role: "user", content: "promoção de natal do capacete de ciclismo por R$ 95" }],
+      [],
+    );
+    assert.equal(frase, "Feliz Natal!");
+  });
+
   it("sugere frase curta quando o pedido fala em porcentagem de desconto", () => {
     const history = [
       {

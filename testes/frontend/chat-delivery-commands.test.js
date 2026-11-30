@@ -26,11 +26,31 @@ describe("chatDeliveryCommands", () => {
     assert.deepEqual(parseTypedDeliveryCommand("Publicar no Instagram"), {
       type: "publish_instagram",
     });
+    assert.deepEqual(parseTypedDeliveryCommand("publicar no instagram"), {
+      type: "publish_instagram",
+    });
+    assert.deepEqual(parseTypedDeliveryCommand("publicar no instragram"), {
+      type: "publish_instagram",
+    });
+    assert.deepEqual(parseTypedDeliveryCommand("publicar no insta"), {
+      type: "publish_instagram",
+    });
+    assert.deepEqual(parseTypedDeliveryCommand("publicar instagram"), {
+      type: "publish_instagram",
+    });
+    assert.equal(parseTypedDeliveryCommand("quero um post do blush"), null);
     assert.deepEqual(parseTypedDeliveryCommand("Alterar legenda"), {
       type: "adjust_caption_prompt",
     });
     assert.deepEqual(parseTypedDeliveryCommand("Mudar legenda"), {
       type: "adjust_caption_prompt",
+    });
+    assert.deepEqual(parseTypedDeliveryCommand("Quero alterar a lengeda"), {
+      type: "adjust_caption_prompt",
+    });
+    assert.deepEqual(parseTypedDeliveryCommand("Quero alterar a lengeda: deixar mais curta"), {
+      type: "regenerate_caption",
+      instructions: "deixar mais curta",
     });
     assert.deepEqual(parseTypedDeliveryCommand("Alterar imagem"), {
       type: "revise_image_prompt",

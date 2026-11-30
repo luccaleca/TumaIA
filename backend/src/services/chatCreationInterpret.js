@@ -19,6 +19,8 @@
 
 /** @typedef {ReturnType<typeof parseCreationTurn>} CreationTurn */
 
+import { hasExplicitCreateRequest } from "./tumaInterpretation.js";
+
 const VISUAL_STYLE_TERMS = new Set([
   "photorealistic",
   "fotorealista",
@@ -123,6 +125,26 @@ const NON_PRODUCT_CONTEXT_TERMS = new Set([
   "tematicas",
   "cenario",
   "ambientacao",
+  "domingo",
+  "segunda",
+  "terca",
+  "quarta",
+  "quinta",
+  "sexta",
+  "sabado",
+  "hoje",
+  "amanha",
+  "ontem",
+  "semana",
+  "semanal",
+  "mes",
+  "mensal",
+  "feriado",
+  "manha",
+  "tarde",
+  "noite",
+  "somente",
+  "apenas",
 ]);
 
 /** Temas conhecidos (rótulo de exibição). Padrões abertos complementam. */
@@ -181,6 +203,11 @@ const PLACEMENT_VERB_RE = /\b(bota|botar|coloca|colocar|poe|ponha|usa|usar|inclu
 /** Tokens que nunca são produto (verbos/operadores/ruído). */
 const PRODUCT_STOP_TOKENS = new Set([
   "produto",
+  "legenda",
+  "legendas",
+  "lengeda",
+  "hashtag",
+  "hashtags",
   "parecer",
   "fotografia",
   "real",
@@ -203,6 +230,19 @@ const PRODUCT_STOP_TOKENS = new Set([
   "troca",
   "trocar",
   "agora",
+  "sabado",
+  "domingo",
+  "segunda",
+  "terca",
+  "quarta",
+  "quinta",
+  "sexta",
+  "hoje",
+  "amanha",
+  "ontem",
+  "semana",
+  "somente",
+  "apenas",
   "apar",
   "aparencia",
   "aparencias",
@@ -370,11 +410,22 @@ export function titleCasePt(raw) {
 }
 
 /**
+ * Texto após «Frase:» / «texto na imagem:» é copy da arte, não nome de produto.
+ * @param {string} raw
+ */
+export function stripFraseNaImagemClause(raw) {
+  return String(raw ?? "")
+    .replace(/\b(?:frase|texto\s+(?:na\s+)?(?:imagem|arte))\s*:\s*[\s\S]*$/i, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * Remove atributos de briefing — deixa só candidatos a produto para o acervo.
  * @param {string} raw
  */
 export function stripCreationNoiseForProductSearch(raw) {
-  let s = normalizeCreationText(raw);
+  let s = normalizeCreationText(stripFraseNaImagemClause(raw));
   s = s.replace(
     /\/([^\s/]+?)\.(?:png|jpe?g|webp|gif|avif|bmp|svg)(?:--[0-9a-f-]{6,})?/gi,
     (_, name) => ` ${String(name).replace(/[-_]+/g, " ")} `,
@@ -385,7 +436,7 @@ export function stripCreationNoiseForProductSearch(raw) {
   s = s.replace(/\b(?:r\$\s*)?\d+(?:[.,]\d{1,2})?\b/g, " ");
   s = s.replace(/\b\d+\s*g\s+de\s+\w+/gi, " ");
   s = s.replace(
-    /\b(monta|montar|cria|criar|gera|gerar|preciso|precisa|quero|faz|fazer|deixa|deixe|coloca|troca|muda|agora|foto|fotos|arte|post|banner|valor|preco|precos|promocao|promocoes|promo|campanha|oferta|desconto|estilo|estetica|visual|fundo|background|algo|uma|umas|uns|um|evidencia|destaque|grandes?|maior|aparentes?|tematica|tematicas|tema|cima|produto|produtos|sabor|sabores|lancamento|lancar|divulgar|divulgacao|anunciar|anuncio|versao|realista|premium|clean|inverno|verao|praia|academia|festa|junina|gym|treino|fitness|frente|me)\b/gi,
+    /\b(monta|montar|cria|criar|gera|gerar|preciso|precisa|quero|faz|fazer|faca|deixa|deixe|coloca|troca|muda|agora|foto|fotos|arte|post|banner|valor|preco|precos|promocao|promocoes|promo|campanha|oferta|desconto|estilo|estetica|visual|fundo|background|algo|uma|umas|uns|um|evidencia|destaque|grandes?|maior|aparentes?|tematica|tematicas|tema|cima|produto|produtos|sabor|sabores|lancamento|lancar|divulgar|divulgacao|anunciar|anuncio|versao|realista|premium|clean|inverno|verao|praia|academia|festa|junina|gym|treino|fitness|frente|me)\b/gi,
     " ",
   );
 
@@ -913,7 +964,7 @@ export function extractOfferFromText(raw) {
   const pct = t.match(/\b(\d{1,2})\s*%\s*(?:de\s+)?(?:off|desconto)?\b/i);
   if (pct) return `${pct[1]}% de desconto`;
   const fromTo = t.match(
-    /\b(?:de\s+)?(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)\s*(?:para|por|pra)\s*(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)\b/i,
+    /\b(?:de\s+)?(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)\s*(?:para|por|pra)\s*(?:apenas|s[oó]|somente)?\s*(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)\b/i,
   );
   if (fromTo) {
     const a = Number(String(fromTo[1]).replace(",", "."));
@@ -1223,15 +1274,16 @@ export function refineProductQuery(rawQuery) {
  * @param {string} raw
  */
 export function extractExplicitProductHints(raw) {
+  const forProduct = stripFraseNaImagemClause(raw);
   const slash = extractSlashProductCommands(raw);
-  const n = normalizeCreationText(raw);
+  const n = normalizeCreationText(forProduct);
   const hints = [...slash];
 
-  if (isVagueProductReference(raw)) {
+  if (isVagueProductReference(forProduct)) {
     return [...new Set(hints.map((h) => refineProductQuery(h) || h).filter((h) => h.length >= 2))];
   }
 
-  const sub = detectProductSubstitution(raw);
+  const sub = detectProductSubstitution(forProduct);
   if (sub?.to) {
     return [sub.to];
   }
@@ -1242,8 +1294,8 @@ export function extractExplicitProductHints(raw) {
     /\b(?:do|da|dos|das)\s+([a-z0-9][a-z0-9-]{2,40})\b/i,
     /\b(?:o|a)\s+([a-z0-9][a-z0-9-]{2,40})\s+(?:a|por|pra|pro|na|no|com|em)\b/i,
     /\b(?:bota|botar|coloca|colocar|poe|ponha|usa|usar)\s+(?:o\s+|a\s+)?([a-z0-9][a-z0-9-]{2,40})\b/i,
-    /\bagora\s+(?:faz\s+)?(?:com\s+)(?:a\s+|o\s+)?([a-z0-9][a-z0-9-]{2,40})\b/i,
-    /\b(?:faz\s+)?(?:com\s+)(?:a\s+|o\s+)?([a-z0-9][a-z0-9-]{2,40})\b/i,
+    /\bagora\s+(?:faz\s+)?(?:com\s+)(?:a\s+|o\s+)?([a-z0-9][a-z0-9-]{2,40}(?:\s+de\s+[a-z0-9][a-z0-9-]{2,40})?)\b/i,
+    /\b(?:faz\s+)?(?:com\s+)(?:a\s+|o\s+)?([a-z0-9][a-z0-9-]{2,40}(?:\s+de\s+[a-z0-9][a-z0-9-]{2,40})?)\b/i,
     /\bproduto\s+(?!photoreal|realistic|premium|clean|minimal|luxury|novo|nova)([a-z0-9][a-z0-9\s-]{1,40})/i,
   ];
   for (const re of patterns) {
@@ -1362,6 +1414,13 @@ export function isCatalogListingRequest(question) {
 export function isBareProductSelection(raw) {
   const t = String(raw || "").trim();
   if (!t) return false;
+  if (
+    /^(sim|ok|pode|confirmo|confirmar|confirmado|confirmada|gera|gerar|manda|bora|vai)[!.,?]*$/i.test(
+      t,
+    )
+  ) {
+    return false;
+  }
   const turn = {
     slash: extractSlashProductCommands(t),
     styles: extractStyleTermsFromText(t),
@@ -1398,6 +1457,8 @@ export function isBareProductSelection(raw) {
 export function isCreationRevisionOnly(raw) {
   const t = String(raw || "").trim();
   if (!t) return false;
+  // Pedido novo de arte não é ajuste do produto anterior.
+  if (hasExplicitCreateRequest(t)) return false;
   if (isCreationFlowMetaUtterance(t)) return true;
   if (extractSlashProductCommands(t).length) return false;
   if (isCatalogListingRequest(t)) return false;
@@ -1752,10 +1813,10 @@ export function shouldSkipAcervoForCreationFollowUp(question, history = []) {
   if (!q) return false;
   if (isCatalogListingRequest(q)) return false;
 
-  if (shouldPreferImageBriefingOverAcervo(q, history)) return true;
-
   const turn = parseCreationTurn(q);
   if (turn.isBareSelection && turn.productQuery) return false;
+
+  if (shouldPreferImageBriefingOverAcervo(q, history)) return true;
 
   if (turn.isRevisionOnly && hasActiveCreationContext(history)) return true;
 

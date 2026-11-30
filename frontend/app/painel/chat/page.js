@@ -162,9 +162,10 @@ function shouldGenerateImagePreviewDirectly(text) {
   const raw = String(text || "").trim();
   if (HIDDEN_USER_LINES.has(raw)) return true;
   const t = raw.toLowerCase();
+  if (/^confirmad[oa]\b/.test(t) || /^(confirmo|confirmar)\b/.test(t)) return true;
   if (t.length < 8) return false;
   return (
-    (/\bconfirm(ar|o)\b/.test(t) && /\b(imagem|arte)\b/.test(t)) ||
+    (/\bconfirm(ar|o|ado)\b/.test(t) && /\b(imagem|arte)\b/.test(t)) ||
     /\bgera(r)?\s+(a\s+)?imagem\b/.test(t) ||
     /\bgera(r)?\s+(a\s+)?pr[eé]via\b/.test(t) ||
     /\bpr[eé]via\s+(da\s+)?im(agem)?\b/.test(t)
@@ -181,6 +182,8 @@ function findLatestConfirmedProposalAnchor(msgs, arteDraft) {
     const hasConfirmText =
       typeof sup?.confirmation_message === "string" && sup.confirmation_message.trim().length >= 8;
     const hasImageAction = Array.isArray(m.ui_actions) && m.ui_actions.some((a) => a?.id === "confirm_generate_image");
+    const collecting = sup?.briefing_status === "collecting";
+    if (collecting) continue;
     const confirmed = hasConfirmText || hasImageAction;
     if (confirmed && proposal && typeof proposal === "object" && Object.keys(proposal).length > 0) {
       return {

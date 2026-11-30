@@ -69,4 +69,15 @@ describe("tumaInterpretation — imperativo «faz/faça»", () => {
     assert.equal(detectImageGenerationIntent("o que você faz?"), false);
     assert.equal(detectImageGenerationIntent("Se eu pedir um post de Dia dos Pais, como ficaria?"), false);
   });
+
+  it("«faça uma promoção…» sem a palavra post abre o resumo", () => {
+    const pedido =
+      "faça uma promoção de 50% de desconto no blush. Frase: Promoção imperdível do blush somente nesta sexta feira";
+    assert.equal(hasExplicitCreateRequest(pedido), true);
+    assert.equal(detectImageGenerationIntent(pedido), true);
+    assert.equal(detectImageGenerationIntent("quero uma oferta do whey"), true);
+    assert.equal(detectImageGenerationIntent("hoje tem promoção no instagram"), false);
+    assert.equal(detectImageGenerationIntent("se eu fizer uma promoção do blush, você ajuda?"), false);
+    assert.equal(detectImageGenerationIntent("como faz uma promoção?"), false);
+  });
 });

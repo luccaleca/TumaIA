@@ -294,6 +294,12 @@ function PainelShell({ children }) {
                   </span>
                   <PlanoBadge plano={plano} carregado={planoCarregado} />
                 </div>
+                <Link
+                  href="/"
+                  className="inline-flex min-h-10 items-center rounded-full border border-border bg-surface px-4 text-sm font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-surface-elevated"
+                >
+                  Início
+                </Link>
                 <button
                   type="button"
                   onClick={onLogout}

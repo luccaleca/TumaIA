@@ -166,3 +166,81 @@ describe("productAcervoResolve — estado de briefing preservado", () => {
     assert.deepEqual(idsOf(r.matches), ["pf-morango"]);
   });
 });
+
+const CERVEJAS_ACERVO = [
+  {
+    id_midia: "red-ale",
+    tipo_midia: "imagem",
+    nome_exibicao: "Cerveja red ale.jpg",
+    nome_arquivo: "Cerveja red ale.jpg",
+  },
+  {
+    id_midia: "lager",
+    tipo_midia: "imagem",
+    nome_exibicao: "Cerveja premium lager.jpg",
+    nome_arquivo: "Cerveja premium lager.jpg",
+  },
+  {
+    id_midia: "ipa",
+    tipo_midia: "imagem",
+    nome_exibicao: "Cerveja IPA.jpg",
+    nome_arquivo: "Cerveja IPA.jpg",
+  },
+  {
+    id_midia: "brasileira",
+    tipo_midia: "imagem",
+    nome_exibicao: "Cerveja brasileira.jpg",
+    nome_arquivo: "Cerveja brasileira.jpg",
+  },
+  {
+    id_midia: "linha",
+    tipo_midia: "imagem",
+    nome_exibicao: "Linha de cervejas Way Beer",
+    nome_arquivo: "Linha de cervejas Way Beer.jpg",
+  },
+];
+
+describe("productAcervoResolve — variante específica vs linha inteira", () => {
+  it("«cerveja brasileira» pega só esse PNG, mesmo com .jpg no nome e outras cervejas no acervo", () => {
+    const msg =
+      "faça um post com a cerveja brasileira: só neste sábado, 3 cervejas brasileiras por R$ 35. Frase: Sabado da breja, 3 cervejas por apenas R$ 35";
+    const gate = applyProductMediaGate({}, CERVEJAS_ACERVO, msg, [{ role: "user", content: msg }]);
+    assert.equal(gate.blocked, false);
+    assert.equal(gate.proposal.product_media_status, "matched");
+    assert.deepEqual(
+      (gate.proposal.midias_referenced || []).map((m) => m.id_midia),
+      ["brasileira"],
+    );
+  });
+
+  it("«a cerveja» genérica pergunta qual, não trata o catálogo todo como escolhido", () => {
+    const msg = "faça um post com a cerveja";
+    const gate = applyProductMediaGate({}, CERVEJAS_ACERVO, msg, [{ role: "user", content: msg }]);
+    assert.equal(gate.proposal.product_media_status, "ambiguous");
+    assert.equal(gate.blocked, true);
+    assert.match(String(gate.confirmation_message || ""), /mais de um|qual/i);
+    assert.doesNotMatch(String(gate.confirmation_message || ""), /\.jpg/i);
+  });
+});
+
+describe("productAcervoResolve — validade da oferta não é produto", () => {
+  it("«somente este sábado» não bloqueia a bola de futevôlei do acervo", () => {
+    const midias = [
+      {
+        id_midia: "futevolei",
+        tipo_midia: "imagem",
+        nome_exibicao: "Bola de futevolei",
+        nome_arquivo: "bola-futevolei.png",
+      },
+    ];
+    const msg =
+      "faça um post com a bola de futevolei: Promoção da bola de futevolei de R$ 300 por apenas R$ 175, somente este sabado";
+    const gate = applyProductMediaGate({}, midias, msg, [{ role: "user", content: msg }]);
+    assert.equal(gate.blocked, false);
+    assert.equal(gate.proposal.product_media_status, "matched");
+    assert.deepEqual(
+      (gate.proposal.midias_referenced || []).map((m) => m.id_midia),
+      ["futevolei"],
+    );
+  });
+});

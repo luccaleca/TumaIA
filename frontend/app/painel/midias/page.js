@@ -656,6 +656,13 @@ export default function MidiasPage() {
             Seu cargo permite visualizar mídias, mas não criar, editar, mover ou remover.
           </p>
         ) : null}
+        {empresaId ? (
+          <p className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            Recomendado: no nome da mídia, deixe só o produto (ex.: Cerveja brasileira). Use{" "}
+            <span className="font-medium text-foreground">Renomear</span> para tirar .jpg, .png e outras
+            extensões — o arquivo em si não muda, e o Tuma acha o produto certo na arte.
+          </p>
+        ) : null}
 
         <div className="mt-3 rounded-md border border-border bg-background p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1057,6 +1064,11 @@ export default function MidiasPage() {
               void submitRenameDialog();
             }}
           >
+            {renameDialog.type === "midia" ? (
+              <p className="mt-1 mb-2 text-xs text-muted-foreground">
+                Deixe só o nome do produto, sem .jpg ou .png.
+              </p>
+            ) : null}
             <input
               value={renameDialog.value}
               onChange={(e) => setRenameDialog((s) => (s ? { ...s, value: e.target.value } : s))}

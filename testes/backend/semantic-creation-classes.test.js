@@ -15,6 +15,23 @@ import {
 } from "../../backend/src/services/chatCreationInterpret.js";
 import { buildArteBriefFromHistory } from "../../backend/src/services/rawImageArteBrief.js";
 
+describe("pedido novo não herda produto desconhecido", () => {
+  it("«faça um post…» substitui o produto travado no turno anterior", () => {
+    const preso = mergeCreationState(
+      emptyCreationState(),
+      parseCreationTurn("reinicar"),
+      "reinicar",
+    );
+    assert.equal(preso.produto, "reinicar");
+    const pedido =
+      "faca um post de promocao de capacete de ciclismo de promocao de R$ 250 por R$100. Frase: Promocao do capacete";
+    const state = mergeCreationState(preso, parseCreationTurn(pedido), pedido);
+    assert.match(state.produto, /capacete/);
+    assert.doesNotMatch(state.produto, /reinicar/);
+    assert.match(state.oferta || "", /250/);
+  });
+});
+
 describe("classe: preço sem preposição padrão", () => {
   const phrases = [
     "inclui o valor: 89,90",

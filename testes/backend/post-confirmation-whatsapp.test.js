@@ -85,6 +85,23 @@ describe("postConfirmationWhatsapp — mensagem legível", () => {
     assert.match(msg, /Texto na imagem:\* Sexta da calabresa, grande por R\$ 59/);
     assert.equal((msg.match(/gerar imagem/gi) || []).length, 1);
   });
+
+  it("não corta a frase longa do cliente no resumo do WhatsApp", () => {
+    const frase =
+      "Desconto imperdivel pra voce jogar futevolei com a sua bola, bola de futevolei por apenas R$ 175, somente este sabado";
+    const texto = buildWhatsappPostConfirmation(
+      {
+        ...PROPOSTA_PIZZA,
+        frase_na_imagem: frase,
+        intent_summary: "de R$ 300 por apenas R$ 175",
+      },
+      [],
+      { briefingStatus: "ready" },
+    );
+    assert.match(texto, /Texto na imagem:\* Desconto imperdivel pra voce jogar futevolei com a sua bola/);
+    assert.match(texto, /somente este sabado/);
+    assert.doesNotMatch(texto, /com a sua…/);
+  });
 });
 
 describe("postConfirmationWhatsapp — sem dados estruturados", () => {
@@ -120,6 +137,50 @@ describe("cortarNoFimDaPalavra", () => {
 describe("descreverArteParaWhatsapp", () => {
   it("proposta vazia não gera linhas", () => {
     assert.deepEqual(descreverArteParaWhatsapp({}), []);
+  });
+
+  it("em «de R$ 300 por R$ 175» destaca o preço da oferta, não o antigo", () => {
+    const linhas = descreverArteParaWhatsapp({
+      intent_summary: "Promoção da bola de futevolei de R$ 300 por apenas R$ 175",
+      frase_na_imagem: "Desconto imperdivel",
+      arte_brief: { tema: "de R$ 300 por apenas R$ 175" },
+    });
+    assert.ok(linhas.includes("Preço: R$ 175 em destaque"));
+    assert.equal(
+      linhas.filter((l) => /R\$ 300 em destaque/.test(l)).length,
+      0,
+    );
+  });
+
+  it("resumo compacto com «R$300» ainda destaca o 175 quando o tema tem de/por", () => {
+    const linhas = descreverArteParaWhatsapp({
+      intent_summary: "Bola de futevolei · promocao · de R$300 por R$175",
+      frase_na_imagem:
+        "Desconto imperdivel pra voce jogar futevolei com a sua bola, bola de futevolei por apenas R$ 175, somente este sabado",
+      arte_brief: { tema: "promocao · bola de futevolei · de R$300 por R$175" },
+    });
+    assert.ok(linhas.includes("Preço: R$ 175 em destaque"));
+  });
+});
+
+describe("postConfirmationWhatsapp — acervo ambíguo", () => {
+  it("não lista todos os PNGs como se fossem o produto pedido", () => {
+    const msg = buildWhatsappPostConfirmation(
+      {
+        product_media_status: "ambiguous",
+        products_requested: [
+          "Cerveja red ale.jpg",
+          "Cerveja IPA.jpg",
+          "Cerveja brasileira.jpg",
+          "Linha de cervejas Way Beer",
+        ],
+      },
+      [],
+      { briefingStatus: "collecting" },
+    );
+    assert.doesNotMatch(msg, /Produto\(s\)/i);
+    assert.doesNotMatch(msg, /Cerveja red ale/i);
+    assert.doesNotMatch(msg, /Cerveja IPA/i);
   });
 });
 

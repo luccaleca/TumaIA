@@ -246,3 +246,23 @@ describe("chat routing — composto e treino", () => {
     assert.equal(t.perfilGeralTheme, "PRIVACIDADE_DADOS");
   });
 });
+
+describe("chat routing — escolha de produto no briefing", () => {
+  it("pizza de queijo após desambiguação vai para acervo, não para llm_light", () => {
+    const history = [
+      {
+        role: "user",
+        content: "Faça um post de promocao da pizza de marguerita grande por 45 reais",
+      },
+      {
+        role: "assistant",
+        content:
+          "Falta só completar o pedido: Encontrei mais de um produto no acervo (pizza de atum, pizza de queijo). Qual deles você quer na arte?",
+      },
+    ];
+    const t = analyzeChatTurn("pizza de queijo", history, { nomeFantasia: "FYT" });
+    assert.equal(t.route, "acervo");
+    assert.equal(t.wantsImageRoute, true);
+    assert.notEqual(t.acervo?.kind, "NONE");
+  });
+});

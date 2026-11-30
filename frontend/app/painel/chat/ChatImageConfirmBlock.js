@@ -94,8 +94,8 @@ export default function ChatImageConfirmBlock({
           <span className="text-xs font-medium text-muted-foreground">
             Texto na arte ({form.frase.length}/{FRASE_NA_ARTE_MAX})
           </span>
-          <input
-            type="text"
+          <textarea
+            rows={3}
             maxLength={FRASE_NA_ARTE_MAX}
             className={CAMPO_CLASS}
             value={form.frase}

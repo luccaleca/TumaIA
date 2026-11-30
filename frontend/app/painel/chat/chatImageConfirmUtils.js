@@ -118,9 +118,12 @@ export function descreverComoFicaAArte(proposal, supplementLinks = []) {
   const frase = formatFraseNaImagemFromProposal(proposal);
   if (frase) itens.push({ rotulo: "Texto na arte", texto: `«${frase}»` });
 
-  const fonteOferta = [proposal.intent_summary, brief.tema, brief.texto].filter((v) => typeof v === "string").join(" ");
-  const preco = fonteOferta.match(/R\$\s?\d+(?:[.,]\d+)*/i)?.[0];
-  if (preco) itens.push({ rotulo: "Preço", texto: `${preco.replace(/R\$\s?/i, "R$ ")} em destaque na arte` });
+  const fonteOferta = [proposal.intent_summary, brief.tema, brief.texto, proposal.frase_na_imagem]
+    .filter((v) => typeof v === "string")
+    .join(" ");
+  const ajustes = proposal.ajustes_do_cliente && typeof proposal.ajustes_do_cliente === "object" ? proposal.ajustes_do_cliente : {};
+  const preco = precoEmDestaqueDoTexto(fonteOferta, String(ajustes.preco_destaque || ajustes.preco_para || ""));
+  if (preco) itens.push({ rotulo: "Preço", texto: `${preco} em destaque na arte` });
 
   const cores = (Array.isArray(brief.cores) ? brief.cores : []).filter((c) => HEX_COR.test(String(c)));
   if (cores.length) itens.push({ rotulo: "Cores", texto: cores.join(" · "), cores });
@@ -141,10 +144,52 @@ export function descreverComoFicaAArte(proposal, supplementLinks = []) {
 }
 
 /** Mesmo limite que o backend usa para o texto que aparece na arte. */
-export const FRASE_NA_ARTE_MAX = 56;
+export const FRASE_NA_ARTE_MAX = 140;
+
+function limitarFraseNaImagem(raw, max = FRASE_NA_ARTE_MAX) {
+  const s = String(raw ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s || s.length <= max) return s;
+  const corte = s.slice(0, max);
+  const ultimoEspaco = corte.lastIndexOf(" ");
+  const base = ultimoEspaco >= Math.floor(max * 0.6) ? corte.slice(0, ultimoEspaco) : corte;
+  return base.trim();
+}
 
 const PRECO_RE = /R\$\s?\d+(?:[.,]\d+)*/gi;
 const semEspaco = (s) => String(s).replace(/\s+/g, "").toLowerCase();
+
+function normalizarPrecoReais(raw) {
+  const t = String(raw ?? "").trim();
+  const comCifrao = t.match(/R\$\s*\d+(?:[.,]\d+)*/i);
+  if (comCifrao) return comCifrao[0].replace(/R\$\s*/i, "R$ ");
+  const soNumero = t.match(/^\s*(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:em destaque.*)?$/i);
+  if (soNumero) return `R$ ${soNumero[1]}`;
+  return "";
+}
+
+function textoTemPreco(texto, preco) {
+  const alvo = semEspaco(preco);
+  const lista = String(texto ?? "").match(PRECO_RE) || [];
+  return Boolean(alvo) && lista.some((p) => semEspaco(p) === alvo);
+}
+
+/** Qual valor entra em destaque: o marcado pelo cliente, senão o da oferta («por R$ …»). */
+function precoEmDestaqueDoTexto(texto, preferido = "") {
+  const pref = normalizarPrecoReais(preferido);
+  if (pref) return pref;
+  const t = String(texto ?? "");
+  const dePor = t.match(
+    /\bde\s+(R\$\s*\d+(?:[.,]\d+)*)\s+por(?:\s+(?:apenas|s[oó]|somente))?\s+(R\$\s*\d+(?:[.,]\d+)*)/i,
+  );
+  if (dePor) return normalizarPrecoReais(dePor[2]);
+  const por = t.match(/\bpor(?:\s+(?:apenas|s[oó]|somente))?\s*(R\$\s*\d+(?:[.,]\d+)*)/i);
+  if (por) return normalizarPrecoReais(por[1]);
+  const todos = t.match(PRECO_RE) || [];
+  if (todos.length) return normalizarPrecoReais(todos[todos.length - 1]);
+  return "";
+}
 
 function trocarPreco(texto, de, para) {
   if (typeof texto !== "string" || !texto) return texto;
@@ -159,7 +204,7 @@ function trocarPreco(texto, de, para) {
  * da proposta (frase, tema, resumo), então um valor novo na frase troca o antigo em todos.
  *
  * @param {Record<string, unknown>} supplement
- * @param {{ frase?: string, detalhes?: string, cores?: string[] }} edits
+ * @param {{ frase?: string, detalhes?: string, cores?: string[], preco?: string }} edits
  */
 export function aplicarEdicaoNoSuplemento(supplement, edits = {}) {
   if (!supplement || typeof supplement !== "object") return supplement;
@@ -169,27 +214,33 @@ export function aplicarEdicaoNoSuplemento(supplement, edits = {}) {
       : {};
   const brief = atual.arte_brief && typeof atual.arte_brief === "object" ? atual.arte_brief : {};
 
-  let frase = String(edits.frase ?? "").trim().replace(/\s+/g, " ");
-  if (frase.length > FRASE_NA_ARTE_MAX) frase = `${frase.slice(0, FRASE_NA_ARTE_MAX - 1).trim()}…`;
+  let frase = limitarFraseNaImagem(String(edits.frase ?? "").trim());
   const detalhes = String(edits.detalhes ?? "").trim().slice(0, 300);
   const cores = (Array.isArray(edits.cores) ? edits.cores : []).filter((c) => HEX_COR.test(String(c)));
 
-  const precoAntigo = [atual.frase_na_imagem, brief.tema, atual.intent_summary]
-    .map((t) => String(t ?? "").match(/R\$\s?\d+(?:[.,]\d+)*/i)?.[0])
-    .find(Boolean);
-  const precoNovo = frase.match(/R\$\s?\d+(?:[.,]\d+)*/i)?.[0];
+  const anteriores =
+    atual.ajustes_do_cliente && typeof atual.ajustes_do_cliente === "object" ? atual.ajustes_do_cliente : {};
+  const fontePrecos = [atual.frase_na_imagem, brief.tema, atual.intent_summary, brief.texto]
+    .map((t) => String(t ?? ""))
+    .join(" ");
+  const precoAntigo = precoEmDestaqueDoTexto(fontePrecos, String(anteriores.preco_destaque || anteriores.preco_para || ""));
+  const precoNovoDaFrase = normalizarPrecoReais(frase.match(/R\$\s?\d+(?:[.,]\d+)*/i)?.[0] || "");
+  const precoPedido = edits.preco !== undefined ? normalizarPrecoReais(edits.preco) : "";
+  const soDestacar = Boolean(precoPedido && textoTemPreco(fontePrecos, precoPedido));
+  const precoNovo = soDestacar ? "" : precoPedido || precoNovoDaFrase;
   const sincronizar = (t) =>
-    precoAntigo && precoNovo && semEspaco(precoAntigo) !== semEspaco(precoNovo)
+    !soDestacar && precoAntigo && precoNovo && semEspaco(precoAntigo) !== semEspaco(precoNovo)
       ? trocarPreco(t, precoAntigo, precoNovo)
       : t;
 
   // O backend lê o pedido original do histórico; estes ajustes dizem o que mudou desde então.
   // O preço «de» é sempre o que está na mensagem original, mesmo após várias edições.
-  const anteriores =
-    atual.ajustes_do_cliente && typeof atual.ajustes_do_cliente === "object" ? atual.ajustes_do_cliente : {};
   const precoOriginal = String(anteriores.preco_de || precoAntigo || "");
   const precoFinal = String(precoNovo || anteriores.preco_para || "");
-  const trocouPreco = Boolean(precoOriginal && precoFinal && semEspaco(precoOriginal) !== semEspaco(precoFinal));
+  const trocouPreco = Boolean(
+    !soDestacar && precoOriginal && precoFinal && semEspaco(precoOriginal) !== semEspaco(precoFinal),
+  );
+  const precoDestaque = precoPedido || (trocouPreco ? precoFinal : String(anteriores.preco_destaque || ""));
 
   // As cores só «valem no lugar da marca» quando o cliente de fato trocou a paleta. Guardamos a
   // paleta original da primeira edição, para voltar a ela se o cliente desfizer a troca.
@@ -213,6 +264,7 @@ export function aplicarEdicaoNoSuplemento(supplement, edits = {}) {
     cores_alteradas: coresAlteradas,
     preco_de: trocouPreco ? precoOriginal : "",
     preco_para: trocouPreco ? precoFinal : "",
+    preco_destaque: precoDestaque,
   };
   if (typeof proposta.intent_summary === "string") proposta.intent_summary = sincronizar(proposta.intent_summary);
   if (typeof proposta.resumo_visual === "string") proposta.resumo_visual = sincronizar(proposta.resumo_visual);
@@ -222,6 +274,16 @@ export function aplicarEdicaoNoSuplemento(supplement, edits = {}) {
     proposta.facts_for_image = {
       ...(atual.facts_for_image && typeof atual.facts_for_image === "object" ? atual.facts_for_image : {}),
       frase_na_imagem: frase,
+    };
+  }
+  if (precoDestaque) {
+    proposta.facts_for_image = {
+      ...(proposta.facts_for_image && typeof proposta.facts_for_image === "object"
+        ? proposta.facts_for_image
+        : atual.facts_for_image && typeof atual.facts_for_image === "object"
+          ? atual.facts_for_image
+          : {}),
+      preco_destaque: precoDestaque,
     };
   }
   proposta.arte_brief = {

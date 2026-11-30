@@ -34,10 +34,12 @@ export function aplicarAjustesDoCliente(pedido, fraseNaImagem, ajustes) {
   if (de && para && semEspacos(de) !== semEspacos(para)) {
     texto = texto.replace(PRECO_BRL, (achado) => (semEspacos(achado) === semEspacos(de) ? para : achado));
   }
+  const destaque = typeof ajustes.preco_destaque === "string" ? ajustes.preco_destaque.trim() : "";
   const extras = [
     frase ? `Texto na arte (ajuste do cliente, vale mais que o pedido acima): «${frase}».` : "",
     detalhes ? `Detalhes pedidos pelo cliente: ${detalhes}.` : "",
     cores.length ? `Cores da arte: ${cores.join(", ")}.` : "",
+    destaque ? `Preço em destaque na arte: ${destaque}.` : "",
   ].filter(Boolean);
   return {
     pedido: [texto, ...extras].filter(Boolean).join("\n"),

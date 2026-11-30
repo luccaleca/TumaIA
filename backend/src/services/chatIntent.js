@@ -582,7 +582,7 @@ export function extractCampaignBenefit(raw) {
   if (pct) return `${pct[1]}% de desconto`;
   const desconto = n.match(/\bdesconto\s+de\s+(\d{1,2})/);
   if (desconto) return `${desconto[1]}% de desconto`;
-  const dePor = n.match(/\bde\s+r?\$?\s*([\d.,]+)\s+por\s+r?\$?\s*([\d.,]+)/);
+  const dePor = n.match(/\bde\s+r?\$?\s*([\d.,]+)\s+por(?:\s+(?:apenas|so|somente))?\s+r?\$?\s*([\d.,]+)/);
   if (dePor) return `de R$ ${dePor[1]} por R$ ${dePor[2]}`;
   if (/\bfrete\s+gratis\b/.test(n)) return "frete grátis";
   if (/\bdesconto\b/.test(n)) return "desconto promocional";

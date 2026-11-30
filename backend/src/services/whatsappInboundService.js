@@ -25,7 +25,7 @@ const CHAT_PEDIDO_COLETANDO_INTRO = "Falta só completar o pedido:";
 
 const WHATSAPP_HINT_GENERATE_CAPTION = "\n\n_Digite *gerar legenda* para montar o texto do post._";
 const WHATSAPP_HINT_PUBLISH =
-  "\n\n_Se não gostar de algo, envie: *Quero alterar a legenda:* e diga o que mudar._\n\n_Digite *publicar no instagram* quando estiver pronta, ou *agendar amanhã 18h* para marcar a publicação._";
+  "\n\n_Se não gostar, envie *Quero alterar a legenda:* e cole o texto novo, ou diga o que mudar (ex.: mais curta)._\n\n_Digite *publicar no instagram* quando estiver pronta, ou *agendar amanhã 18h* para marcar a publicação._";
 
 /**
  * @param {Array<{ id?: string, label?: string }>} uiActions
@@ -38,7 +38,8 @@ function formatUiActionsForWhatsapp(uiActions) {
       if (id === "confirm_generate_image") return "• *gerar imagem* — gerar a arte";
       if (id === "generate_caption") return "• *gerar legenda* — montar legenda";
       if (id === "publish_instagram") return "• *publicar no instagram*";
-      if (id === "adjust_caption") return "• *mudar legenda* — ou envie: Quero alterar a legenda: …";
+      if (id === "adjust_caption")
+        return "• *mudar legenda* — ou: Quero alterar a legenda: texto novo / o que mudar";
       if (id === "revise_image") return "• *alterar imagem* — ou envie: Quero alterar a imagem: …";
       const label = String(a?.label || "").trim();
       return label ? `• ${label}` : null;
@@ -65,12 +66,15 @@ export function ajustarResumoPeloWhatsapp(session, body) {
   const ajustes = interpretarAjustesDoWhatsapp(body);
   if (!ajustes) return null;
 
-  const { coresNaoEntendidas, ...edits } = ajustes;
+  const { coresNaoEntendidas, precoNaoEntendido, ...edits } = ajustes;
   const avisos = [];
   if (coresNaoEntendidas?.length) {
     avisos.push(
-      `Não reconheci a cor «${coresNaoEntendidas.join("», «")}». Use nomes como azul, vermelho, verde, preto, branco ou um código #RRGGBB.`,
+      `Não reconheci a cor «${coresNaoEntendidas.join("», «")}». Use nomes como azul, vermelho, verde, preto, branco — ou um código #RRGGBB. Para tirar: *cores:* tire o branco.`,
     );
+  }
+  if (precoNaoEntendido) {
+    avisos.push(`Não reconheci o preço «${precoNaoEntendido}». Escreva assim: *preço:* R$ 175`);
   }
   if (!Object.keys(edits).length) {
     return { reply: avisos.join("\n") || "Não entendi o ajuste.", estado: session.estado };
@@ -348,7 +352,8 @@ async function handleDeliveryCommand(session, body) {
   if (cmd.type === "adjust_caption_prompt") {
     return {
       ok: true,
-      reply: 'Envie: *Quero alterar a legenda:* seguido do que deseja mudar.',
+      reply:
+        "Envie *Quero alterar a legenda:* e cole o texto novo, ou diga o que mudar (ex.: mais curta, mais formal).",
       estado: session.estado,
     };
   }
@@ -510,7 +515,14 @@ export async function handleWhatsappInbound(input) {
           { briefingStatus: ready ? "ready" : "collecting" },
         );
 
-        if (ready) {
+        const mediaStatus = String(post_context_proposal?.product_media_status || "").trim();
+        const precisaEscolherProduto = mediaStatus === "ambiguous" || mediaStatus === "missing";
+
+        if (precisaEscolherProduto && confirm) {
+          // Pedido bateu em vários (ou nenhum) PNG: pergunta, não lista o catálogo como escolhido.
+          reply = confirm;
+          estado = "briefing";
+        } else if (ready) {
           reply = whatsappConfirm;
           ui_actions = [{ id: "confirm_generate_image", label: "Gerar imagem" }];
           estado = "ready_for_image";

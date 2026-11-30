@@ -174,13 +174,49 @@ export function buildCloudChatPrompt(input) {
 }
 
 /**
+ * O wait() do SDK pode terminar `finished` sem `result`.
+ * O texto do assistente fica em conversation() → steps assistantMessage.
+ * @param {unknown} turns
+ */
+export function extractAssistantTextFromConversation(turns) {
+  const list = Array.isArray(turns) ? turns : [];
+  const texts = [];
+  for (const item of list) {
+    const steps = item?.turn?.steps || item?.steps || [];
+    if (!Array.isArray(steps)) continue;
+    for (const step of steps) {
+      if (step?.type !== "assistantMessage") continue;
+      const t = String(step?.message?.text || "").trim();
+      if (t) texts.push(t);
+    }
+  }
+  return texts.join("\n\n").trim();
+}
+
+/**
+ * @param {import("tuma-cloud-chat-sdk").Run} run
+ * @param {import("tuma-cloud-chat-sdk").RunResult} result
+ */
+async function fillRunResultText(run, result) {
+  if (String(result?.result || "").trim()) return result;
+  if (typeof run.supports === "function" && !run.supports("conversation")) return result;
+  try {
+    const text = extractAssistantTextFromConversation(await run.conversation());
+    if (!text) return result;
+    return { ...result, result: text };
+  } catch {
+    return result;
+  }
+}
+
+/**
  * @param {import("tuma-cloud-chat-sdk").Run} run
  */
 async function waitForRun(run) {
   const timeoutMs = resolveTimeoutMs();
   let timer;
   try {
-    return await Promise.race([
+    const result = await Promise.race([
       run.wait(),
       new Promise((_, reject) => {
         timer = setTimeout(
@@ -189,6 +225,7 @@ async function waitForRun(run) {
         );
       }),
     ]);
+    return fillRunResultText(run, result);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -201,7 +238,7 @@ async function waitForRun(run) {
  */
 function normalizeRunResult(result, modelId, mode) {
   if (result.status === "error" || result.status === "cancelled") {
-    throw new Error(String(result.result || `Agente de chat: ${result.status}`));
+    throw new Error(String(result.result || result.error?.message || `Agente de chat: ${result.status}`));
   }
   const text = String(result.result || "").trim();
   if (!text) {

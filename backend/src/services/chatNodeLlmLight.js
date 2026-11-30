@@ -71,7 +71,7 @@ export function nodeChatLlmUnavailableFallback(nomeFantasia = null) {
   const emp = nomeFantasia ? ` da ${nomeFantasia}` : "";
   if (isCloudChatLlm()) {
     return (
-      `Não consegui falar com o agente de chat agora (confira CHAT_CLOUD_API_KEY no .env). ` +
+      `Não consegui falar com o agente de chat agora. ` +
       `Se quiser um post${emp}, descreva o produto e o que imagina na arte.`
     );
   }
@@ -128,6 +128,10 @@ export async function runNodeChatLlm(input) {
         cloud_session_mode: out.cloud_session_mode,
       };
     } catch (err) {
+      console.warn(
+        "[ia/chat] agente cloud falhou:",
+        err instanceof Error ? err.message : err,
+      );
       return { ok: false, error: err, provider: "cloud" };
     }
   }

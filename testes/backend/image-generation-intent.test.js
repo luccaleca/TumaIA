@@ -126,6 +126,22 @@ describe("imageGenerationIntent / interpretação", () => {
     assert.equal(detectImageGenerationIntentFromHistory(history, "não está correto"), true);
   });
 
+  it("escolha de produto após desambiguação do acervo continua o fluxo de arte", () => {
+    const history = [
+      {
+        role: "user",
+        content: "Faça um post de promocao da pizza de marguerita grande por 45 reais",
+      },
+      {
+        role: "assistant",
+        content:
+          "Falta só completar o pedido: Encontrei mais de um produto no acervo (pizza de atum, pizza de queijo). Qual deles você quer na arte?",
+      },
+    ];
+    assert.equal(detectImageGenerationIntentFromHistory(history, "pizza de queijo"), true);
+    assert.equal(detectImageGenerationIntentFromHistory(history, "confirmado"), true);
+  });
+
   it("pedido de versão 16:9 após briefing reabre geração", () => {
     const history = [
       {

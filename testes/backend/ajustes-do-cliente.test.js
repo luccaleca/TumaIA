@@ -24,6 +24,14 @@ describe("interpretarCores", () => {
     assert.deepEqual(interpretarCores("azul escuro").cores, ["#0A1F44"]);
   });
 
+  it("aceita feminino e inglês, e ignora «tire a cor» na hora de ler o nome", () => {
+    assert.deepEqual(interpretarCores("branca").cores, ["#FFFFFF"]);
+    assert.deepEqual(interpretarCores("white").cores, ["#FFFFFF"]);
+    assert.deepEqual(interpretarCores("orange").cores, ["#FF8C00"]);
+    assert.deepEqual(interpretarCores("tire a cor branca").cores, ["#FFFFFF"]);
+    assert.deepEqual(interpretarCores("#EA5B0C").cores, ["#EA5B0C"]);
+  });
+
   it("ignora acento e maiúscula, e avisa o que não entendeu", () => {
     const r = interpretarCores("Azul Marinho e xuxu");
     assert.deepEqual(r.cores, ["#0A1F44"]);
@@ -56,6 +64,29 @@ describe("interpretarAjustesDoWhatsapp", () => {
     assert.equal(interpretarAjustesDoWhatsapp("gerar imagem"), null);
     assert.equal(interpretarAjustesDoWhatsapp("quero uma pizza de texto: bonita? não"), null);
   });
+
+  it("aceita «preço:» ecoando a linha do resumo", () => {
+    const r = interpretarAjustesDoWhatsapp("Preço: R$ 175 em destaque");
+    assert.equal(r.preco, "R$ 175");
+    assert.equal(r.frase, undefined);
+  });
+
+  it("aceita «valor:» só com o número", () => {
+    const r = interpretarAjustesDoWhatsapp("valor: 175");
+    assert.equal(r.preco, "R$ 175");
+  });
+
+  it("«cores: tire a cor branca» tira o branco, sem tratar o pedido como nome de cor", () => {
+    const r = interpretarAjustesDoWhatsapp("cores: tire a cor branca");
+    assert.deepEqual(r.coresRemover, ["#FFFFFF"]);
+    assert.equal(r.cores, undefined);
+    assert.equal(r.coresNaoEntendidas, undefined);
+  });
+
+  it("«cores: sem branco» e «cores: #FFFFFF» também valem", () => {
+    assert.deepEqual(interpretarAjustesDoWhatsapp("cores: sem branco").coresRemover, ["#FFFFFF"]);
+    assert.deepEqual(interpretarAjustesDoWhatsapp("cores: #FFFFFF").cores, ["#FFFFFF"]);
+  });
 });
 
 describe("aplicarEdicaoNaProposta", () => {
@@ -75,6 +106,29 @@ describe("aplicarEdicaoNaProposta", () => {
     assert.deepEqual(trocada.arte_brief.cores, ["#1E6FFF", "#FFFFFF"]);
     const desfeita = aplicarEdicaoNaProposta(trocada, { cores: ["#f3e6d0", "#b83a2e"] });
     assert.equal(desfeita.ajustes_do_cliente.cores_alteradas, false);
+  });
+
+  it("preço já no briefing só muda o destaque, sem apagar o de/por", () => {
+    const p = {
+      intent_summary: "Promoção da bola de futevolei de R$ 300 por apenas R$ 175",
+      frase_na_imagem: "Desconto imperdivel pra voce jogar futevolei",
+      arte_brief: { tema: "de R$ 300 por R$ 175", cores: ["#EA5B0C"] },
+    };
+    const n = aplicarEdicaoNaProposta(p, { preco: "R$ 175" });
+    assert.equal(n.ajustes_do_cliente.preco_destaque, "R$ 175");
+    assert.equal(n.ajustes_do_cliente.preco_de, "");
+    assert.match(n.intent_summary, /R\$ 300/);
+    assert.match(n.intent_summary, /R\$ 175/);
+  });
+
+  it("remover branco tira #FFFFFF e o branco-gelo da paleta, sem esvaziar o resto", () => {
+    const p = {
+      ...PROPOSTA,
+      arte_brief: { ...PROPOSTA.arte_brief, cores: ["#EA5B0C", "#000000", "#FFFFFF", "#F2F2F2"] },
+    };
+    const n = aplicarEdicaoNaProposta(p, { coresRemover: ["#FFFFFF"] });
+    assert.deepEqual(n.arte_brief.cores, ["#EA5B0C", "#000000"]);
+    assert.equal(n.ajustes_do_cliente.cores_alteradas, true);
   });
 
   it("ajustes seguidos se acumulam e o original não é alterado", () => {
@@ -143,5 +197,44 @@ describe("ajustarResumoPeloWhatsapp", () => {
     const r = ajustarResumoPeloWhatsapp(s, "cores: xuxu");
     assert.match(r.reply, /Não reconheci a cor «xuxu»/);
     assert.equal(s.post_context_proposal, PROPOSTA);
+  });
+
+  it("«cores: tire a cor branca» atualiza o resumo sem pedir código hex", () => {
+    const proposta = {
+      ...PROPOSTA,
+      arte_brief: {
+        ...PROPOSTA.arte_brief,
+        formato: { ratio: "1:1", label: "Post", orientation: "square" },
+        cores: ["#EA5B0C", "#000000", "#FFFFFF", "#F2F2F2"],
+      },
+    };
+    const s = sessao({ post_context_proposal: proposta });
+    const r = ajustarResumoPeloWhatsapp(s, "cores: tire a cor branca");
+    assert.match(r.reply, /Atualizei o resumo/);
+    assert.doesNotMatch(r.reply, /Não reconheci a cor/);
+    assert.doesNotMatch(r.reply, /#FFFFFF|#F2F2F2/i);
+    assert.equal(s.post_context_proposal.ajustes_do_cliente.cores_alteradas, true);
+    assert.deepEqual(s.post_context_proposal.arte_brief.cores, ["#EA5B0C", "#000000"]);
+  });
+
+  it("«Preço: R$ 175 em destaque» devolve o resumo no WhatsApp, sem falar de painel", () => {
+    const proposta = {
+      intent_summary: "Promoção da bola de futevolei de R$ 300 por apenas R$ 175",
+      frase_na_imagem: "Desconto imperdivel pra voce jogar futevolei com a sua bola",
+      arte_brief: {
+        tema: "promocao · bola de futevolei · de R$ 300 por R$ 175",
+        formato: { ratio: "1:1", label: "Post", orientation: "square" },
+        cores: ["#EA5B0C"],
+      },
+    };
+    const s = sessao({ post_context_proposal: proposta });
+    const r = ajustarResumoPeloWhatsapp(s, "Preço: R$ 175 em destaque");
+    assert.match(r.reply, /Atualizei o resumo/);
+    assert.match(r.reply, /Como vai ficar/);
+    assert.match(r.reply, /Preço: R\$ 175 em destaque/);
+    assert.doesNotMatch(r.reply, /Preço: R\$ 300 em destaque/);
+    assert.doesNotMatch(r.reply, /painel/i);
+    assert.equal(r.estado, "ready_for_image");
+    assert.equal(s.post_context_proposal.ajustes_do_cliente.preco_destaque, "R$ 175");
   });
 });

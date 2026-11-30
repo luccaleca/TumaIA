@@ -85,20 +85,34 @@ const server = app.listen(env.PORT, () => {
         "[whatsapp-cloud] faltam WHATSAPP_CLOUD_ACCESS_TOKEN ou WHATSAPP_CLOUD_PHONE_NUMBER_ID",
       );
     } else {
-      whatsappCloudCheckPhone().then((phone) => {
-        if (phone.ok) {
-          console.info(
-            `[whatsapp-cloud] número ${phone.display_phone_number || "?"} CONNECTED (${phone.platform_type})`,
+      whatsappCloudCheckPhone()
+        .then((phone) => {
+          if (phone.ok) {
+            console.info(
+              `[whatsapp-cloud] número ${phone.display_phone_number || "?"} CONNECTED (${phone.platform_type})`,
+            );
+          } else {
+            console.warn("[whatsapp-cloud] número não CONNECTED:", phone.error || phone.status);
+          }
+        })
+        .catch((err) => {
+          console.warn(
+            "[whatsapp-cloud] falha ao checar número:",
+            err instanceof Error ? err.message : err,
           );
-        } else {
-          console.warn("[whatsapp-cloud] número não CONNECTED:", phone.error || phone.status);
-        }
-      });
-      if (env.WHATSAPP_CLOUD_WABA_ID?.trim()) {
-        whatsappCloudSubscribeApp().then((sub) => {
-          if (sub.ok) console.info("[whatsapp-cloud] app inscrito nos webhooks da WABA");
-          else console.warn("[whatsapp-cloud] subscribe WABA:", sub.error);
         });
+      if (env.WHATSAPP_CLOUD_WABA_ID?.trim()) {
+        whatsappCloudSubscribeApp()
+          .then((sub) => {
+            if (sub.ok) console.info("[whatsapp-cloud] app inscrito nos webhooks da WABA");
+            else console.warn("[whatsapp-cloud] subscribe WABA:", sub.error);
+          })
+          .catch((err) => {
+            console.warn(
+              "[whatsapp-cloud] falha ao inscrever WABA:",
+              err instanceof Error ? err.message : err,
+            );
+          });
       }
     }
     console.info(

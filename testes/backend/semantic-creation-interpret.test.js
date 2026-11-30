@@ -85,6 +85,8 @@ describe("interpretação semântica — unidades da frase", () => {
   it("não transforma preço em cenário", () => {
     assert.equal(extractScenarioFromText("fundo de academia e o preço de R$ 79,90"), "academia");
     assert.match(extractOfferFromText("o preço de R$ 79,90 bem destacado"), /79/);
+    assert.match(extractOfferFromText("Promoção da bola de futevolei de R$ 300 por apenas R$ 175"), /175/);
+    assert.match(extractOfferFromText("Promoção da bola de futevolei de R$ 300 por apenas R$ 175"), /300/);
     assert.match(extractLayoutEmphasis("preço de R$ 79,90 bem destacado"), /destaque/i);
     assert.equal(extractIntentFromText("arte promocional do whey"), "promocao");
   });

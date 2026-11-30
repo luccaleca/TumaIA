@@ -9,7 +9,11 @@ import {
   normalizeProductSearchText,
   scorePhraseAgainstBlob,
 } from "./productMentionMatch.js";
-import { deriveCreationStateFromHistory, detectProductSubstitution } from "./chatCreationInterpret.js";
+import {
+  deriveCreationStateFromHistory,
+  detectProductSubstitution,
+  stripFraseNaImagemClause,
+} from "./chatCreationInterpret.js";
 
 /**
  * @typedef {{
@@ -46,6 +50,11 @@ const CREATIVE_BRIEFING_TOKENS = new Set([
   "divulgar",
   "anuncio",
   "anunciar",
+  "legenda",
+  "legendas",
+  "lengeda",
+  "hashtag",
+  "hashtags",
   "moderno",
   "moderna",
   "modernos",
@@ -60,6 +69,19 @@ const CREATIVE_BRIEFING_TOKENS = new Set([
   "inverno",
   "outono",
   "primavera",
+  "domingo",
+  "segunda",
+  "terca",
+  "quarta",
+  "quinta",
+  "sexta",
+  "sabado",
+  "hoje",
+  "amanha",
+  "ontem",
+  "semana",
+  "somente",
+  "apenas",
   "vibe",
   "vibes",
   "forte",
@@ -203,11 +225,31 @@ export function emptyProductCandidate() {
   };
 }
 
+const MIDIA_FILENAME_EXT_RE = /\.(png|jpe?g|webp|gif|jfif|svg)$/i;
+
 /**
  * @param {string} raw
  */
 function cleanCandidateText(raw) {
   return normalizeProductSearchText(raw).replace(/\s+/g, " ").trim();
+}
+
+/** Tira extensão do arquivo para o nome cadastrado bater com o que o cliente escreveu. */
+function stripMidiaFilenameExt(name) {
+  return String(name || "")
+    .trim()
+    .replace(MIDIA_FILENAME_EXT_RE, "")
+    .trim();
+}
+
+/**
+ * Rótulo de mídia para match (sem .jpg no fim do nome_exibicao).
+ * @param {Record<string, unknown>} row
+ */
+function rowMatchLabel(row) {
+  const raw =
+    String(row?.nome_exibicao ?? "").trim() || String(row?.nome_arquivo ?? "").trim();
+  return cleanCandidateText(stripMidiaFilenameExt(raw));
 }
 
 /**
@@ -254,6 +296,7 @@ export function isUnknownProductLikeToken(token) {
  * @param {Set<string>} vocab
  */
 function unknownProductLikeTokensInMessage(message, vocab) {
+  message = stripFraseNaImagemClause(message);
   const shortNoise = new Set([
     "um",
     "uns",
@@ -525,9 +568,7 @@ export function inferProductCandidateFromMessage(message, rows) {
   /** @type {{ label: string, score: number, hitTokens: string[] } | null} */
   let best = null;
   for (const row of imageRows) {
-    const label = cleanCandidateText(
-      String(row?.nome_exibicao ?? "").trim() || String(row?.nome_arquivo ?? "").trim(),
-    );
+    const label = rowMatchLabel(row);
     if (!label || label.length < 3) continue;
     const labelTokens = tokenizeProductCandidate(label).filter((t) => !isCreativeBriefingToken(t));
     if (!labelTokens.length) continue;
@@ -651,9 +692,7 @@ function rowsWithExactLabelTokens(queryTokens, rows) {
   const want = [...new Set(queryTokens)].sort().join(" ");
   if (!want) return [];
   return rows.filter((row) => {
-    const label = cleanCandidateText(
-      String(row?.nome_exibicao ?? "").trim() || String(row?.nome_arquivo ?? "").replace(/\.[a-z0-9]+$/i, "").trim(),
-    );
+    const label = rowMatchLabel(row);
     const tokens = [...new Set(tokenizeProductCandidate(label).filter((t) => !isCreativeBriefingToken(t)))];
     return tokens.length > 0 && tokens.sort().join(" ") === want;
   });
@@ -664,7 +703,7 @@ function rowsWithExactLabelTokens(queryTokens, rows) {
  */
 export function buildAmbiguousProductAsk(matches) {
   const labels = (matches || [])
-    .map((row) => String(row?.nome_exibicao ?? row?.nome_arquivo ?? "").trim())
+    .map((row) => stripMidiaFilenameExt(String(row?.nome_exibicao ?? row?.nome_arquivo ?? "").trim()))
     .filter(Boolean)
     .slice(0, 5);
   if (!labels.length) {
@@ -742,9 +781,7 @@ export function findExplicitAcervoLabelCandidate(message, rows) {
   /** @type {{ label: string, len: number } | null} */
   let best = null;
   for (const row of imageRows) {
-    const label = cleanCandidateText(
-      String(row?.nome_exibicao ?? "").trim() || String(row?.nome_arquivo ?? "").trim(),
-    );
+    const label = rowMatchLabel(row);
     if (!label || label.length < 3) continue;
     if (!msg.includes(label)) continue;
     if (!best || label.length > best.len) best = { label, len: label.length };
@@ -959,10 +996,9 @@ export function buildCreationProductCandidate(input = {}) {
       return completePrefer() || fromEntities;
     }
     // Pedido explícito fora do acervo → não “salvar” com inferência de outro produto.
-    if (probe.status === "missing" && (fromEntities.nome || unknownsKeep(fromEntities, vocab))) {
-      if (candidateNomeGroundedInMessage(fromEntities, message) || unknownsKeep(fromEntities, vocab)) {
-        return fromEntities;
-      }
+    // O nome tem de estar nesta mensagem; produto antigo desconhecido não trava o pedido novo.
+    if (probe.status === "missing" && fromEntities.nome && candidateNomeGroundedInMessage(fromEntities, message)) {
+      return fromEntities;
     }
     if (probe.status === "ambiguous" && candidateNomeGroundedInMessage(fromEntities, message)) {
       return completePrefer() || fromEntities;
@@ -1018,9 +1054,7 @@ export function inferSharedAcervoTokenCandidate(message, rows) {
   for (const token of msgTokens) {
     let count = 0;
     for (const row of imageRows) {
-      const label = cleanCandidateText(
-        String(row?.nome_exibicao ?? "").trim() || String(row?.nome_arquivo ?? "").trim(),
-      );
+      const label = rowMatchLabel(row);
       const labelTokens = tokenizeProductCandidate(label);
       if (labelTokens.includes(token)) count += 1;
     }
@@ -1065,9 +1099,7 @@ export function inferCompleteLabelCandidateFromMessage(message, rows) {
   /** @type {{ label: string, hitTokens: string[], score: number }[]} */
   const scored = [];
   for (const row of imageRows) {
-    const label = cleanCandidateText(
-      String(row?.nome_exibicao ?? "").trim() || String(row?.nome_arquivo ?? "").trim(),
-    );
+    const label = rowMatchLabel(row);
     if (!label || label.length < 3) continue;
     const labelTokens = tokenizeProductCandidate(label).filter((t) => !isCreativeBriefingToken(t));
     if (!labelTokens.length) continue;
@@ -1094,15 +1126,6 @@ export function inferCompleteLabelCandidateFromMessage(message, rows) {
     referencia_descritiva: null,
     confianca: "named",
   };
-}
-
-function unknownsKeep(candidate, vocab) {
-  const toks = tokenizeProdutoPedido(
-    [candidate?.nome, candidate?.referencia_descritiva, ...(candidate?.atributos || [])]
-      .filter(Boolean)
-      .join(" "),
-  );
-  return toks.some((t) => isUnknownProductLikeToken(t) && !vocab.has(t));
 }
 
 /**
@@ -1151,15 +1174,13 @@ export function pickCreationUserMessage(history, fallback = "") {
  * @returns {Array<Record<string, unknown>>}
  */
 export function collectMentionedAcervoRows(message, rows) {
-  const msg = cleanCandidateText(message);
+  const msg = cleanCandidateText(stripFraseNaImagemClause(message));
   const imageRows = imageRowsOnly(rows);
   if (!msg || !imageRows.length) return [];
 
   const scored = [];
   for (const row of imageRows) {
-    const label = cleanCandidateText(
-      String(row?.nome_exibicao ?? "").trim() || String(row?.nome_arquivo ?? "").trim(),
-    );
+    const label = rowMatchLabel(row);
     if (!label || label.length < 3) continue;
     const labelTokens = tokenizeProductCandidate(label).filter((t) => !isCreativeBriefingToken(t));
     if (!labelTokens.length) continue;

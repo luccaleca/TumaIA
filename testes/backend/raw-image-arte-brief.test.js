@@ -39,6 +39,21 @@ describe("rawImageArteBrief", () => {
     assert.match(brief.tema, /black friday|whey/i);
   });
 
+  it("texto da arte usa a Frase: do cliente, mesmo em promoção de natal", () => {
+    const brief = buildArteBriefFromHistory(
+      [
+        {
+          role: "user",
+          content:
+            "faça um post com o capacete de ciclismo: Promoção de natal do capacete de ciclismo por apenas R$ 95. Frase: Ou invés de gorro de natal use seu capacete de natal",
+        },
+      ],
+      ["#EA5B0C"],
+    );
+    assert.match(brief.texto, /gorro de natal/i);
+    assert.doesNotMatch(brief.texto, /Feliz Natal/i);
+  });
+
   it("sugere frase promocional no brief mesmo sem `frase:` explícita", () => {
     const brief = buildArteBriefFromHistory(
       [

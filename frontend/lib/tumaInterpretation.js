@@ -32,6 +32,10 @@ const HAS_PRODUCT_OR_SCENE =
 const POST_MODEL_CREATE_REQUEST =
   /\b(post(agem|ar)?|arte|imagem)\b.{0,48}\bmodelo\s+de\s+(produto|promo[cç][aã]o|lan[cç]amento|mensagens?)\b|\bmodelo\s+de\s+(produto|promo[cç][aã]o|lan[cç]amento|mensagens?)\b.{0,48}\b(com|do|da|usando|whey|creatina|produto)\b|\bgostaria\s+de\s+(uma\s+)?post(agem|ar)?\b/i;
 
+/** «Faça uma promoção do blush» — briefing de arte sem a palavra post/arte. */
+const PROMO_CREATE_REQUEST =
+  /\b(?:quero|preciso|vamos|bora|gostaria\s+de|gere|gera|gerar|monta|montar|cria|criar|crie|faz|fa[cç]a)\s+(?:uma?\s+|a\s+)?(?:promo(?:[cç][aã]o)?|oferta)\b/i;
+
 /** Pedido claro de criar arte/post agora (não “pode fazer um post?”; não “temos foto do”). */
 const EXPLICIT_CREATE_REQUEST =
   /\b(quero|preciso|vamos|bora|gostaria\s+de)\s+(de\s+)?(fazer|criar|montar|gerar|publicar)\s+(um|uma|a|o)?\s*(arte|imagem|foto|fotos|post(agem)?|banner|flyer|pr[eé]via|visual)\b|\b(quero|preciso)\s+(um|uma|minha|meu)\s+(arte|imagem|foto|fotos|post(agem)?|banner|flyer|pr[eé]via|visual)\b|\b(quero|preciso)\s+de\s+(um|uma)\s+(arte|imagem|foto|fotos|post(agem)?|banner|flyer|pr[eé]via|visual)\b|\b(gere|gera|gerar|monta|montar|cria|criar|crie|faz|fa[cç]a)\s+(um|uma|a|o|minha|meu|pra|para)?\s*(arte|imagem|foto|fotos|post(agem)?|banner|flyer|pr[eé]via|visual)\b|\bfazer\s+(um|uma)\s+(arte|imagem|foto|fotos|post(agem)?|banner|flyer)\b|\bme\s+ajuda\s+a\s+(fazer|criar|montar|gerar|publicar)\s+(um|uma)?\s*(arte|imagem|foto|fotos|post(agem)?|banner)?\b|\bcri(e|ar)\s+(um|uma)\s+(arte|imagem|foto|fotos|post(agem)?|visual)\b|\bmont(a|ar)\s+(um|uma|a)\s+(arte|imagem|foto|fotos|post(agem)?|banner)\b|\bgera(r|ç)[aã]o\s+(de\s+)?(imagem|arte|foto|visual)\b|\bgera(r)?\s+(imagem|foto)\b/i;
@@ -93,6 +97,10 @@ const ASSISTANT_IMAGE_OFFER =
 const ASSISTANT_POST_BRIEFING =
   /confira se entendi certo|modelo de post|resumo do pedido|gerar imagem para criar/i;
 
+/** Pedido de escolha de produto no acervo (briefing incompleto). */
+const ASSISTANT_ACERVO_CHOICE =
+  /falt[ae]\s+s[oó]\s+completar\s+o\s+pedido|mais\s+de\s+um\s+produto\s+no\s+acervo|qual\s+deles\s+voc[eê]\s+quer\s+na\s+arte/i;
+
 const ASSISTANT_POST_MODEL_LIST =
   /modelos?\s+de\s+post|monta\s+a\s+arte\s+com|layout\s+desse\s+modelo|qual\s+tipo\s+combina/i;
 
@@ -100,7 +108,7 @@ const POST_BRIEFING_CORRECTION =
   /^(n[aã]o\s+(est[aá]|t[aá])\s+corret|errado|n[aã]o\s+[eé]\s+isso|n[aã]o\s+era\s+isso|ta\s+errado|est[aá]\s+errado)/i;
 
 const SHORT_CONFIRM =
-  /^(sim|ok|pode|gera|gerar|manda|faz|faça|confirmo|confirmar|bora|vai)\b/i;
+  /^(sim|ok|pode|gera|gerar|manda|faz|faça|confirmo|confirmar|confirmado|confirmada|bora|vai)\b/i;
 
 /**
  * @param {string} text
@@ -198,6 +206,7 @@ export function hasExplicitCreateRequest(text) {
   if (isNonExecutorySpeechAct(q)) return false;
   if (PEDIDO_META_NAO_ARTE.test(q) && !HAS_PRODUCT_OR_SCENE.test(q)) return false;
   if (POST_MODEL_CREATE_REQUEST.test(q)) return true;
+  if (PROMO_CREATE_REQUEST.test(q)) return true;
   if (EXPLICIT_CREATE_REQUEST.test(q)) return true;
   if (POST_WITH_ACTION.test(q) && /\b(quero|preciso|agora|hoje|bora|vamos|gostaria)\b/i.test(q)) return true;
   return false;
@@ -313,6 +322,7 @@ function historySuggestsActiveArtSession(history) {
       if (
         ASSISTANT_POST_BRIEFING.test(c) ||
         ASSISTANT_IMAGE_OFFER.test(c) ||
+        ASSISTANT_ACERVO_CHOICE.test(c) ||
         /pr[eé]via|resumo da arte|confirme|preparando resumo|imagem gerada/i.test(c)
       ) {
         return true;
@@ -352,6 +362,28 @@ export function detectImageGenerationIntentFromHistory(history, latestUserText) 
     typeof lastAssistant.content === "string" &&
     ASSISTANT_IMAGE_OFFER.test(lastAssistant.content) &&
     confirmTexts.some((t) => SHORT_CONFIRM.test(t) && !isConversationalMessage(t) && !isMetaOrHypotheticalQuestion(t))
+  ) {
+    return true;
+  }
+
+  const latest = typeof latestUserText === "string" ? normalizeIntentText(latestUserText) : "";
+  if (
+    lastAssistant &&
+    typeof lastAssistant.content === "string" &&
+    ASSISTANT_ACERVO_CHOICE.test(lastAssistant.content) &&
+    latest &&
+    latest.split(/\s+/).length <= 6 &&
+    !isConversationalMessage(latest) &&
+    !isMetaOrHypotheticalQuestion(latest)
+  ) {
+    return true;
+  }
+
+  if (
+    historySuggestsActiveArtSession(history) &&
+    SHORT_CONFIRM.test(latest) &&
+    !isConversationalMessage(latest) &&
+    !isMetaOrHypotheticalQuestion(latest)
   ) {
     return true;
   }

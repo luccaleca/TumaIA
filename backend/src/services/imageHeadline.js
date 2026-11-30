@@ -11,8 +11,20 @@ import {
   isCreationRevisionOnly,
 } from "./chatCreationInterpret.js";
 
-/** Frase curta que aparece NA IMAGEM (não é legenda do post). */
-export const FRASE_NA_IMAGEM_MAX = 56;
+/** Frase que aparece NA IMAGEM (não é legenda do post). Cabe uma chamada promocional completa. */
+export const FRASE_NA_IMAGEM_MAX = 140;
+
+/** Corta no fim da palavra, sem reticências — «…» na arte vira texto literal. */
+export function limitarFraseNaImagem(raw, max = FRASE_NA_IMAGEM_MAX) {
+  const s = String(raw ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s || s.length <= max) return s;
+  const corte = s.slice(0, max);
+  const ultimoEspaco = corte.lastIndexOf(" ");
+  const base = ultimoEspaco >= Math.floor(max * 0.6) ? corte.slice(0, ultimoEspaco) : corte;
+  return base.trim();
+}
 
 const HIDDEN_USER_LINES = new Set([
   "confirmar e gerar prévia da imagem.",
@@ -186,8 +198,8 @@ export function normalizeFraseNaImagem(raw) {
     .replace(/^["'«»]+|["'«»]+$/g, "")
     .replace(/\s+/g, " ");
   if (!s) return null;
-  if (s.length > FRASE_NA_IMAGEM_MAX) s = s.slice(0, FRASE_NA_IMAGEM_MAX - 1).trim() + "…";
-  return s;
+  s = limitarFraseNaImagem(s);
+  return s || null;
 }
 
 /**
@@ -287,6 +299,9 @@ export function deriveFraseNaImagemFromHistory(history, contextoRows = []) {
   const recent = recentUserTexts(history, 1).join(" ");
   if (!recent.trim()) return null;
 
+  const explicit = extractFraseFromUserText(recent);
+  if (explicit) return explicit;
+
   const milestone = parseFollowerMilestone(recent);
   if (milestone) {
     return normalizeFraseNaImagem(`Parabéns pelos ${milestone}!`);
@@ -309,9 +324,6 @@ export function deriveFraseNaImagemFromHistory(history, contextoRows = []) {
     return normalizeFraseNaImagem("Feliz Dia das Mães!");
   }
   if (/natal|christmas/i.test(lower)) return normalizeFraseNaImagem("Feliz Natal!");
-
-  const explicit = extractFraseFromUserText(recent);
-  if (explicit) return explicit;
 
   return null;
 }
@@ -388,7 +400,7 @@ export function extractPromoPricing(text) {
 
   const dePor =
     lower.match(
-      /\bde\s+(?:r\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?)\s+por\s+(?:r\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?)/,
+      /\bde\s+(?:r\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?)\s+por(?:\s+(?:apenas|s[oó]|somente))?\s+(?:r\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?)/,
     ) ||
     lower.match(
       /(?:r\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?)\s+reais?\s+para\s+(?:r\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?)/,

@@ -96,8 +96,8 @@ export const PLANOS = {
   tabelaTitulo: "Comparativo de benefícios",
   planos: [
     {
-      id: "free",
-      nome: "Free",
+      id: "basic",
+      nome: "Basic",
       preco: "R$ 79,90",
       texto: "Ideal para quem está começando a estruturar as redes sociais.",
     },
@@ -119,9 +119,9 @@ export const PLANOS = {
   linhas: [
     { recurso: "Empresas", valores: ["1", "3", "Até 10"], card: true },
     { recurso: "Produtos cadastrados", valores: ["50", "500", "1.200"], card: true },
-    { recurso: "Fotos por mês", valores: ["15", "30", "100"], card: true },
-    { recurso: "Artes por mês (aprox.)", valores: ["10", "20", "67"], card: true },
-    { recurso: "Preço por foto", valores: ["R$ 5,33", "R$ 4,33", "R$ 3,50"] },
+    { recurso: "Fotos por mês", valores: ["30", "50", "100"], card: true },
+    { recurso: "Artes por mês (aprox.)", valores: ["20", "33", "67"], card: true },
+    { recurso: "Preço por foto", valores: ["R$ 2,66", "R$ 2,60", "R$ 3,50"] },
   ],
   nota: "Artes estimadas considerando 1,5 foto por arte. As fotos do plano que não forem usadas expiram no fim do mês.",
   tokens: {

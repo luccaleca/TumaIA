@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildCloudChatPrompt } from "../../backend/src/services/cloudChatService.js";
+import {
+  buildCloudChatPrompt,
+  extractAssistantTextFromConversation,
+} from "../../backend/src/services/cloudChatService.js";
 
 describe("cloudChatService", () => {
   it("monta prompt compacto com identidade Tuma", () => {
@@ -34,5 +37,22 @@ describe("cloudChatService", () => {
     assert.doesNotMatch(prompt, /Tuma:.*precisa hoje/i);
     assert.match(prompt, /neymar/i);
     assert.match(prompt, /Não repita saudação/i);
+  });
+
+  it("extrai o texto do assistente quando wait() vem sem result", () => {
+    const turns = [
+      {
+        type: "agentConversationTurn",
+        turn: {
+          userMessage: { text: "Responda só: ok" },
+          steps: [
+            { type: "thinkingMessage", message: { text: "pensando" } },
+            { type: "assistantMessage", message: { text: "ok" } },
+          ],
+        },
+      },
+    ];
+    assert.equal(extractAssistantTextFromConversation(turns), "ok");
+    assert.equal(extractAssistantTextFromConversation([]), "");
   });
 });

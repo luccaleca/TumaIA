@@ -160,6 +160,14 @@ describe("criação — briefing genérico por categorias", () => {
     assert.match(state.oferta, /1 por/i);
   });
 
+  it("copy após Frase: não vira produto (Sexta da segurança)", () => {
+    const q =
+      "Faz um post de promoção do capacete de ciclismo, de R$ 130 por R$ 79,90. Frase: Sexta feira da segurança, sua mente e corpo protegidos";
+    const t = parseCreationTurn(q);
+    assert.match(t.productQuery || "", /capacete/i);
+    assert.doesNotMatch(t.productQuery || "", /seguran/i);
+  });
+
   it("estilo/academia/preço não viram busca de produto", () => {
     const history = [{ role: "user", content: "/creatina" }];
     const q = "faz uma versão mais realista, com fundo de academia e preço grande";

@@ -31,6 +31,15 @@ describe("descreverComoFicaAArte", () => {
     assert.equal(porRotulo(descreverComoFicaAArte(PROPOSTA), "Estilo"), undefined);
   });
 
+  it("em de/por destaca o preço da oferta, não o antigo", () => {
+    const itens = descreverComoFicaAArte({
+      intent_summary: "Promoção da bola de futevolei de R$ 300 por apenas R$ 175",
+      arte_brief: { tema: "de R$ 300 por R$ 175" },
+    });
+    assert.match(porRotulo(itens, "Preço").texto, /R\$ 175/);
+    assert.doesNotMatch(porRotulo(itens, "Preço").texto, /R\$ 300/);
+  });
+
   it("ignora cores inválidas e proposta vazia", () => {
     const itens = descreverComoFicaAArte({ arte_brief: { cores: ["vermelho", "#12"] } });
     assert.equal(porRotulo(itens, "Cores"), undefined);
