@@ -46,6 +46,58 @@ const TEXT_KEYS = [
 ];
 
 const runningJobs = new Set();
+const cancelledJobs = new Set();
+
+/** Sem atualização: job travado (LLM/rede/processo morto). */
+const STALE_MS = 8 * 60 * 1000;
+/** Após restart: status running/queued no DB mas processo não está na memória. */
+const ORPHAN_GRACE_MS = 45 * 1000;
+
+function jobUpdatedAtMs(row) {
+  const raw = row?.data_atualizacao || row?.data_inicio || row?.data_criacao || null;
+  const ms = raw ? Date.parse(String(raw)) : NaN;
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function isIdentidadeAnaliseJobStale(row, nowMs = Date.now()) {
+  if (!row || typeof row !== "object") return false;
+  const status = String(row.status ?? "").trim();
+  if (status !== "queued" && status !== "running") return false;
+  const updated = jobUpdatedAtMs(row);
+  if (!updated) return true;
+  return nowMs - updated >= STALE_MS;
+}
+
+function isIdentidadeAnaliseJobOrphan(row, nowMs = Date.now()) {
+  if (!row || typeof row !== "object") return false;
+  const status = String(row.status ?? "").trim();
+  if (status !== "queued" && status !== "running") return false;
+  const idJob = String(row.id_identidade_analise_job ?? "").trim();
+  if (!idJob || runningJobs.has(idJob)) return false;
+  const updated = jobUpdatedAtMs(row);
+  if (!updated) return true;
+  return nowMs - updated >= ORPHAN_GRACE_MS;
+}
+
+function wasIdentidadeAnaliseJobCancelled(idJob) {
+  const id = String(idJob || "").trim();
+  if (!id || !cancelledJobs.has(id)) return false;
+  cancelledJobs.delete(id);
+  return true;
+}
+
+async function failIdentidadeAnaliseJob(supabase, row, erro) {
+  const idJob = String(row?.id_identidade_analise_job ?? "").trim();
+  if (!idJob) return null;
+  cancelledJobs.add(idJob);
+  runningJobs.delete(idJob);
+  const data = await updateJobRow(supabase, idJob, {
+    status: "failed",
+    erro: String(erro || "Análise interrompida. Inicie novamente.").trim(),
+    data_fim: new Date().toISOString(),
+  });
+  return data;
+}
 
 function cloneItems(items) {
   return Array.isArray(items)
@@ -181,13 +233,35 @@ async function processIdentidadeAnaliseJob(supabase, row) {
   const serialized = serializeIdentidadeAnaliseJobRow(row);
   const idJob = serialized?.id_job;
   if (!idJob || runningJobs.has(idJob)) return;
+  if (cancelledJobs.has(idJob)) {
+    cancelledJobs.delete(idJob);
+    return;
+  }
   runningJobs.add(idJob);
 
   try {
+    if (cancelledJobs.has(idJob)) {
+      cancelledJobs.delete(idJob);
+      return;
+    }
     let currentRow = await updateJobRow(supabase, idJob, {
       status: "running",
       data_inicio: row.data_inicio || new Date().toISOString(),
     });
+    if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+      // failIdentidadeAnaliseJob pode ter marcado failed enquanto este update rodava
+      try {
+        await updateJobRow(supabase, idJob, {
+          status: "failed",
+          erro: "Análise interrompida para reinício.",
+          data_fim: new Date().toISOString(),
+        });
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+
     const payload = currentRow.payload_json && typeof currentRow.payload_json === "object" ? currentRow.payload_json : {};
     const progress = normalizeProgress(currentRow.progresso_json);
     const empresaRow = await fetchEmpresaAnaliseBase(supabase, currentRow.id_empresa);
@@ -196,6 +270,7 @@ async function processIdentidadeAnaliseJob(supabase, row) {
     let firstError = null;
 
     for (let i = 0; i < progress.items.length; i++) {
+      if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
       const item = progress.items[i];
       progress.fase = "foto";
       progress.fotoAtual = i + 1;
@@ -209,6 +284,7 @@ async function processIdentidadeAnaliseJob(supabase, row) {
           { id_midia: item.id_midia },
           empresaRow,
         );
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
         merged = mergeIdentidadeSugestaoJob(merged, out?.sugestao || {});
         okCount += 1;
         progress.items[i] = { ...progress.items[i], status: "done", error: null };
@@ -218,6 +294,7 @@ async function processIdentidadeAnaliseJob(supabase, row) {
           dados_resultado_json: merged,
         });
       } catch (err) {
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
         const msg = err instanceof Error ? err.message : "Erro ao analisar foto.";
         if (!firstError) firstError = msg;
         progress.items[i] = { ...progress.items[i], status: "error", error: msg };
@@ -226,6 +303,8 @@ async function processIdentidadeAnaliseJob(supabase, row) {
         });
       }
     }
+
+    if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
 
     const incluiSite = payload.inclui_site === true;
     const siteUrl = typeof payload.site_url === "string" ? payload.site_url.trim() : "";
@@ -240,16 +319,20 @@ async function processIdentidadeAnaliseJob(supabase, row) {
           siteUrl ? { site_url: siteUrl } : {},
           empresaRow,
         );
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
         merged = mergeIdentidadeSugestaoJob(merged, out?.sugestao || {});
         currentRow = await updateJobRow(supabase, idJob, {
           dados_resultado_json: merged,
           progresso_json: progress,
         });
       } catch (err) {
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
         const msg = err instanceof Error ? err.message : "Erro ao analisar site.";
         if (!firstError) firstError = msg;
       }
     }
+
+    if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
 
     await updateJobRow(supabase, idJob, {
       status: okCount > 0 ? "completed" : "failed",
@@ -259,6 +342,7 @@ async function processIdentidadeAnaliseJob(supabase, row) {
       data_fim: new Date().toISOString(),
     });
   } catch (err) {
+    if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
     const msg = err instanceof Error ? err.message : "Falha ao processar job de identidade.";
     try {
       await updateJobRow(supabase, row.id_identidade_analise_job, {
@@ -274,6 +358,34 @@ async function processIdentidadeAnaliseJob(supabase, row) {
   }
 }
 
+/**
+ * Job ativo morto → failed. Job órfão recente → retoma o processamento.
+ * @returns {Promise<object | null>} row reconciliada (ou null)
+ */
+export async function reconcileIdentidadeAnaliseJobRow(supabase, row) {
+  if (!row || typeof row !== "object") return null;
+  const status = String(row.status ?? "").trim();
+  if (status !== "queued" && status !== "running") return row;
+
+  if (isIdentidadeAnaliseJobStale(row) || isIdentidadeAnaliseJobOrphan(row)) {
+    return (
+      (await failIdentidadeAnaliseJob(
+        supabase,
+        row,
+        "A análise não concluiu a tempo. Envie as fotos de novo e toque em Analisar.",
+      )) || row
+    );
+  }
+
+  const idJob = String(row.id_identidade_analise_job ?? "").trim();
+  if (idJob && !runningJobs.has(idJob)) {
+    setTimeout(() => {
+      void processIdentidadeAnaliseJob(supabase, row);
+    }, 0);
+  }
+  return row;
+}
+
 export async function findLatestIdentidadeAnaliseJob(supabase, idEmpresa) {
   const { data, error } = await supabase
     .from("identidade_analise_job")
@@ -283,7 +395,8 @@ export async function findLatestIdentidadeAnaliseJob(supabase, idEmpresa) {
     .limit(1)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return serializeIdentidadeAnaliseJobRow(data);
+  const reconciled = await reconcileIdentidadeAnaliseJobRow(supabase, data);
+  return serializeIdentidadeAnaliseJobRow(reconciled);
 }
 
 export async function findActiveIdentidadeAnaliseJob(supabase, idEmpresa) {
@@ -296,7 +409,39 @@ export async function findActiveIdentidadeAnaliseJob(supabase, idEmpresa) {
     .limit(1)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return data;
+  if (!data) return null;
+  const reconciled = await reconcileIdentidadeAnaliseJobRow(supabase, data);
+  const status = String(reconciled?.status ?? "").trim();
+  if (status !== "queued" && status !== "running") return null;
+  return reconciled;
+}
+
+/**
+ * Cancela job ativo (queued/running) da empresa — progresso some e o usuário pode reiniciar.
+ */
+export async function cancelIdentidadeAnaliseJob(supabase, idEmpresa) {
+  const { data, error } = await supabase
+    .from("identidade_analise_job")
+    .select(JOB_SELECT)
+    .eq("id_empresa", idEmpresa)
+    .in("status", ["queued", "running"])
+    .order("data_criacao", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) {
+    return { ok: true, cancelled: false, job: null };
+  }
+  const failed = await failIdentidadeAnaliseJob(
+    supabase,
+    data,
+    "Análise cancelada. Envie as fotos de novo e toque em Analisar.",
+  );
+  return {
+    ok: true,
+    cancelled: true,
+    job: serializeIdentidadeAnaliseJobRow(failed || data),
+  };
 }
 
 export async function createIdentidadeAnaliseJob(supabase, idEmpresa, idUsuario, rawBody) {
@@ -307,12 +452,12 @@ export async function createIdentidadeAnaliseJob(supabase, idEmpresa, idUsuario,
 
   const existing = await findActiveIdentidadeAnaliseJob(supabase, idEmpresa);
   if (existing) {
-    return {
-      ok: false,
-      status: 409,
-      error: "Já existe uma análise de identidade em andamento para esta empresa.",
-      job: serializeIdentidadeAnaliseJobRow(existing),
-    };
+    // Pedido explícito de nova análise: encerra a anterior e reinicia.
+    await failIdentidadeAnaliseJob(
+      supabase,
+      existing,
+      "Análise anterior interrompida para reinício.",
+    );
   }
 
   const rows = await loadMidiasByIds(supabase, idEmpresa, parsed.data.midia_ids);

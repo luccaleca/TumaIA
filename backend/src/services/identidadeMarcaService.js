@@ -1,5 +1,4 @@
 import { env } from "../config.js";
-import { DEFAULT_OLLAMA_CHAT_MODEL } from "../ollamaDefaults.js";
 import {
   IDENTIDADE_CONTEXTO_NOME,
   IDENTIDADE_TIPO,
@@ -9,10 +8,7 @@ import {
   refineIdentidadeFromAnalysis,
 } from "../modules/empresas/identidadeMarca.js";
 import { resolverTipoETemplate } from "../modules/empresas/shared.js";
-import {
-  llamaChatCompletionJson,
-  llamaChatCompletionVisionJson,
-} from "./llamaOpenAiClient.js";
+import { promptCloudJson } from "./cloudChatService.js";
 import { extractBrandPaletteFromBuffer } from "./imagePaletteExtract.js";
 import { fetchImageBuffer } from "./llamaVisionImage.js";
 import { resolveFetchableImageUrlForMidia } from "./referenceMidiaUrls.js";
@@ -185,19 +181,31 @@ function buildAnalisePrompt(input) {
  * @param {Record<string, unknown> | null} empresaRow
  */
 export async function analisarIdentidadeMarca(supabase, idEmpresa, opts, empresaRow) {
-  if (!env.LLAMA_BASE_URL?.trim() && !env.LLAMA_MODEL?.trim()) {
-    throw new Error("O Tuma não está configurado (LLAMA_BASE_URL / LLAMA_MODEL no .env).");
+  if (!String(env.CHAT_CLOUD_API_KEY || "").trim()) {
+    throw new Error(
+      "Análise de marca: defina CHAT_CLOUD_API_KEY no backend/.env (mesma do chat).",
+    );
   }
 
   let siteText;
+  // Só lê site quando pedido explicitamente (passo separado do job).
+  // Não puxar site_empresa automaticamente na análise de foto — URL inválida quebrava todas as imagens.
   let siteUrl = opts.site_url ? String(opts.site_url).trim() : "";
-  if (!siteUrl && empresaRow?.site_empresa) {
-    siteUrl = String(empresaRow.site_empresa).trim();
-  }
   if (siteUrl) {
-    const fetched = await fetchWebsiteText(siteUrl);
-    siteText = fetched.text;
-    siteUrl = fetched.url;
+    try {
+      const fetched = await fetchWebsiteText(siteUrl);
+      siteText = fetched.text;
+      siteUrl = fetched.url;
+    } catch (err) {
+      const hasImage = Boolean(String(opts.id_midia || "").trim() || String(opts.image_base64 || "").trim());
+      if (!hasImage) throw err;
+      console.warn(
+        "identidadeMarca.site:",
+        err instanceof Error ? err.message : err,
+      );
+      siteText = undefined;
+      siteUrl = "";
+    }
   }
 
   let midiaMeta = null;
@@ -278,20 +286,10 @@ export async function analisarIdentidadeMarca(supabase, idEmpresa, opts, empresa
     paletteHint: paletteFromPixels,
   });
 
-  const textModel = (
-    env.IDENTIDADE_ANALISE_MODEL ||
-    env.LLAMA_PROPOSAL_MODEL ||
-    env.LLAMA_MODEL ||
-    DEFAULT_OLLAMA_CHAT_MODEL
-  ).trim();
-  const visionModel = (env.IDENTIDADE_VISION_MODEL || env.LLAMA_VISION_MODEL || "llava:7b").trim();
-
-  const { parsed, model: modelUsed } = comImagemPixels
-    ? await llamaChatCompletionVisionJson(prompt, [imageDataUrl], {
-        model: visionModel,
-        temperature: 0.08,
-      })
-    : await llamaChatCompletionJson(prompt, { model: textModel, temperature: 0.18 });
+  // Mesmo motor do chat (CHAT_CLOUD / grok-4.6) — sem XAI_API_KEY extra.
+  const { parsed, model: modelUsed } = await promptCloudJson(prompt, {
+    imageDataUrl: comImagemPixels ? imageDataUrl : null,
+  });
 
   const sugestao = refineIdentidadeFromAnalysis(
     typeof parsed === "object" && parsed ? parsed : {},

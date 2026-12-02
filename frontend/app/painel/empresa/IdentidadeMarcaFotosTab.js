@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   MAX_FOTOS_IDENTIDADE,
   calcCompletudeLocal,
+  cancelIdentidadeAnaliseJob,
   fetchIdentidadeAnaliseJob,
   limparFotosAnaliseIdentidade,
   startIdentidadeAnaliseJob,
@@ -11,7 +12,6 @@ import {
   uploadImagemIdentidade,
 } from "../../../lib/identidadeMarcaUi";
 import IdentidadeMarcaAnaliseProgress from "./IdentidadeMarcaAnaliseProgress";
-import IdentidadeMarcaProgressBar from "./IdentidadeMarcaProgressBar";
 import IdentidadeMarcaResultado from "./IdentidadeMarcaResultado";
 
 const BTN_PRIMARIO =
@@ -42,25 +42,90 @@ function statusLabel(status, error) {
   return "Aguardando análise";
 }
 
+const FOTOS_ANALISE_ACCEPT =
+  "image/png,image/jpeg,image/jpg,image/webp,.png,.jpg,.jpeg,.webp";
+
+const FOTOS_ANALISE_MIME = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
+
 function isImageFile(file) {
-  return String(file.type || "").startsWith("image/");
+  const mime = String(file?.type || "").toLowerCase();
+  if (FOTOS_ANALISE_MIME.has(mime)) return true;
+  const nome = String(file?.name || "").toLowerCase();
+  return /\.(png|jpe?g|webp)$/.test(nome);
+}
+
+/** Windows/Explorer às vezes entrega type vazio no drop — lê files e items. */
+function filesFromDataTransfer(dataTransfer) {
+  if (!dataTransfer) return [];
+  const fromFiles = Array.from(dataTransfer.files || []);
+  if (fromFiles.length) return fromFiles;
+  const fromItems = [];
+  const items = dataTransfer.items;
+  if (!items) return fromItems;
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (item?.kind !== "file") continue;
+    const file = item.getAsFile?.();
+    if (file) fromItems.push(file);
+  }
+  return fromItems;
+}
+
+function dismissedJobsStorageKey(empresaId) {
+  return `tuma_identidade_fila_dismissed:${String(empresaId || "").trim()}`;
+}
+
+function loadDismissedJobIds(empresaId) {
+  if (typeof window === "undefined" || !empresaId) return new Set();
+  try {
+    const raw = localStorage.getItem(dismissedJobsStorageKey(empresaId));
+    const list = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(list) ? list.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function persistDismissedJobIds(empresaId, ids) {
+  if (typeof window === "undefined" || !empresaId) return;
+  try {
+    localStorage.setItem(dismissedJobsStorageKey(empresaId), JSON.stringify([...ids]));
+  } catch {
+    /* ignore */
+  }
+}
+
+function markJobFilaDismissed(empresaId, jobId) {
+  const id = String(jobId || "").trim();
+  if (!empresaId || !id) return;
+  const set = loadDismissedJobIds(empresaId);
+  set.add(id);
+  persistDismissedJobIds(empresaId, set);
+}
+
+function isJobFilaDismissed(empresaId, jobId) {
+  const id = String(jobId || "").trim();
+  if (!id) return false;
+  return loadDismissedJobIds(empresaId).has(id);
 }
 
 function mapJobItemToFila(item, idx) {
+  const status =
+    item?.status === "uploading" ||
+    item?.status === "analyzing" ||
+    item?.status === "done" ||
+    item?.status === "error"
+      ? item.status
+      : "pending";
   return {
     clientId: String(item?.id_midia ?? `job-${idx}`),
     nome: String(item?.nome ?? `Imagem ${idx + 1}`).trim() || `Imagem ${idx + 1}`,
     previewUrl: String(item?.preview_url ?? "").trim() || null,
-    status:
-      item?.status === "uploading" ||
-      item?.status === "analyzing" ||
-      item?.status === "done" ||
-      item?.status === "error"
-        ? item.status
-        : "pending",
+    status,
     error: String(item?.error ?? "").trim() || undefined,
     revokeOnUnmount: false,
-    removable: false,
+    // Erros/resultados do job precisam poder sair da fila (X).
+    removable: status === "error" || status === "done" || status === "pending",
   };
 }
 
@@ -95,6 +160,13 @@ export default function IdentidadeMarcaFotosTab({
   const pendingFilesRef = useRef(/** @type {Map<string, File>} */ (new Map()));
   const pollingRef = useRef(/** @type {ReturnType<typeof setTimeout> | null} */ (null));
   const notifiedJobRef = useRef("");
+  const ignoreJobFilaRef = useRef(false);
+  const lastJobIdRef = useRef(/** @type {string | null} */ (null));
+  /** Só acompanha progresso de job iniciado nesta sessão; incompleto fora disso = do zero. */
+  const ownedJobIdRef = useRef(/** @type {string | null} */ (null));
+  const cancelInFlightRef = useRef(false);
+  const bootstrappedRef = useRef(false);
+  const refreshJobRef = useRef(/** @type {(quiet?: boolean) => Promise<unknown>} */ (async () => null));
   const [fila, setFila] = useState(/** @type {FotoFilaItem[]} */ ([]));
   const [batchRunning, setBatchRunning] = useState(false);
   const [analiseProgress, setAnaliseProgress] = useState(
@@ -103,7 +175,9 @@ export default function IdentidadeMarcaFotosTab({
     ),
   );
   const [analiseFinishing, setAnaliseFinishing] = useState(false);
+  const [progressResetKey, setProgressResetKey] = useState(0);
   const [zoneHover, setZoneHover] = useState(false);
+  const dragDepthRef = useRef(0);
   const [temResultado, setTemResultado] = useState(temConteudoInicial);
 
   const stopPolling = useCallback(() => {
@@ -112,6 +186,46 @@ export default function IdentidadeMarcaFotosTab({
       pollingRef.current = null;
     }
   }, []);
+
+  const keepOnlyLocalPendingFila = useCallback(() => {
+    setFila((prev) => {
+      for (const item of prev) {
+        if (!pendingFilesRef.current.has(item.clientId)) {
+          if (item?.revokeOnUnmount && item.previewUrl?.startsWith("blob:")) {
+            URL.revokeObjectURL(item.previewUrl);
+          }
+        }
+      }
+      return prev.filter((item) => pendingFilesRef.current.has(item.clientId));
+    });
+  }, []);
+
+  const discardIncompleteAnalise = useCallback(
+    async (message) => {
+      stopPolling();
+      setBatchRunning(false);
+      setAnaliseProgress(null);
+      setAnaliseFinishing(false);
+      ownedJobIdRef.current = null;
+      ignoreJobFilaRef.current = true;
+      if (lastJobIdRef.current) {
+        markJobFilaDismissed(empresaId, lastJobIdRef.current);
+      }
+      keepOnlyLocalPendingFila();
+      if (!cancelInFlightRef.current) {
+        cancelInFlightRef.current = true;
+        try {
+          await cancelIdentidadeAnaliseJob(empresaId);
+        } catch {
+          /* UI já limpa */
+        } finally {
+          cancelInFlightRef.current = false;
+        }
+      }
+      if (message) onMsg(message, "err");
+    },
+    [empresaId, keepOnlyLocalPendingFila, onMsg, stopPolling],
+  );
 
   const applyJobSnapshot = useCallback(
     async (job, notifyTerminal = false) => {
@@ -122,65 +236,103 @@ export default function IdentidadeMarcaFotosTab({
         return;
       }
 
-      const running = job.status === "queued" || job.status === "running";
+      const status = String(job.status || "").trim();
+      const running = status === "queued" || status === "running";
+      const completed = status === "completed";
       const progress = job.progress && typeof job.progress === "object" ? job.progress : null;
       const items = Array.isArray(progress?.items) ? progress.items.map(mapJobItemToFila) : [];
+      const jobId = String(job.id_job || "").trim() || null;
+      lastJobIdRef.current = jobId;
+      const owned = Boolean(jobId && ownedJobIdRef.current && ownedJobIdRef.current === jobId);
+      const dismissed = jobId ? isJobFilaDismissed(empresaId, jobId) : false;
 
-      if (items.length) {
-        setFila((prev) => {
-          const hasLocalPending = prev.some((item) => item.removable);
-          return running || !hasLocalPending ? items : prev;
-        });
+      // Incompleto e não é o job desta sessão → desconsidera e pede do zero.
+      if (!completed && !owned) {
+        if (running || status === "failed") {
+          await discardIncompleteAnalise(
+            "A análise anterior não chegou a 100%. Desconsiderei tudo — envie as fotos e analise do zero.",
+          );
+        } else {
+          stopPolling();
+          setBatchRunning(false);
+          setAnaliseProgress(null);
+          setAnaliseFinishing(false);
+          keepOnlyLocalPendingFila();
+        }
+        return;
       }
 
-      setBatchRunning(running);
-      setAnaliseProgress(
-        running && progress
-          ? {
-              fotoTotal: Number(progress.fotoTotal) || items.length,
-              fotoConcluidas: Number(progress.fotoConcluidas) || 0,
-              fotoAtual: Number(progress.fotoAtual) || 0,
-              fase: progress.fase === "site" ? "site" : progress.fase === "upload" ? "upload" : "foto",
-              incluiSite: progress.incluiSite === true,
-            }
-          : null,
-      );
-
-      if (!running && job.dados_resultado) {
-        setDados(() => job.dados_resultado);
-        setCompletude(job.completude || calcCompletudeLocal(job.dados_resultado));
-        setTemResultado(true);
+      if (running && (dismissed || ignoreJobFilaRef.current)) {
+        await discardIncompleteAnalise(
+          "Análise cancelada. Envie as fotos e analise do zero.",
+        );
+        return;
       }
 
       if (running) {
+        setFila(items);
+        setBatchRunning(true);
         setAnaliseFinishing(false);
+        setAnaliseProgress(
+          progress
+            ? {
+                fotoTotal: Number(progress.fotoTotal) || items.length,
+                fotoConcluidas: Number(progress.fotoConcluidas) || 0,
+                fotoAtual: Number(progress.fotoAtual) || 0,
+                fase: progress.fase === "site" ? "site" : progress.fase === "upload" ? "upload" : "foto",
+                incluiSite: progress.incluiSite === true,
+              }
+            : null,
+        );
         stopPolling();
         pollingRef.current = setTimeout(() => {
-          void refreshJob(true);
+          void refreshJobRef.current(true);
         }, 2500);
-      } else {
-        stopPolling();
+        return;
+      }
+
+      stopPolling();
+      setBatchRunning(false);
+      setAnaliseProgress(null);
+      keepOnlyLocalPendingFila();
+
+      if (completed && job.dados_resultado) {
+        setDados(() => job.dados_resultado);
+        setCompletude(job.completude || calcCompletudeLocal(job.dados_resultado));
+        setTemResultado(true);
         if (notifyTerminal) {
-          const terminalKey = `${job.id_job || "none"}:${job.status || "none"}`;
+          const terminalKey = `${jobId || "none"}:completed`;
           if (notifiedJobRef.current !== terminalKey) {
             notifiedJobRef.current = terminalKey;
-            if (job.status === "completed" && job.completude) {
-              setAnaliseFinishing(true);
-              setTimeout(() => setAnaliseFinishing(false), 700);
-              onMsg(
-                job.completude.pronto_para_imagem
-                  ? "Análise concluída — revise abaixo e salve a identidade."
-                  : "Análise concluída. Revise os campos abaixo ou envie mais fotos.",
-                "ok",
-              );
-            } else if (job.status === "failed") {
-              onMsg(job.error || "Nenhuma foto foi analisada com sucesso.", "err");
-            }
+            setAnaliseFinishing(true);
+            setTimeout(() => setAnaliseFinishing(false), 700);
+            onMsg(
+              job.completude?.pronto_para_imagem
+                ? "Análise concluída — revise abaixo e salve a identidade."
+                : "Análise concluída. Revise os campos abaixo ou envie mais fotos.",
+              "ok",
+            );
           }
+        }
+        return;
+      }
+
+      // Falhou / não chegou a 100% nesta sessão.
+      ownedJobIdRef.current = null;
+      if (jobId) markJobFilaDismissed(empresaId, jobId);
+      if (notifyTerminal) {
+        const terminalKey = `${jobId || "none"}:${status || "failed"}`;
+        if (notifiedJobRef.current !== terminalKey) {
+          notifiedJobRef.current = terminalKey;
+          onMsg(
+            job.error ||
+              "A análise não chegou a 100%. Desconsiderei o progresso — envie as fotos e analise do zero.",
+            "err",
+          );
         }
       }
     },
-    [onMsg, setCompletude, setDados, stopPolling],
+    [discardIncompleteAnalise, empresaId, keepOnlyLocalPendingFila, onMsg, setCompletude, setDados, stopPolling],
   );
 
   const refreshJob = useCallback(
@@ -199,6 +351,7 @@ export default function IdentidadeMarcaFotosTab({
     },
     [applyJobSnapshot, empresaId, onMsg],
   );
+  refreshJobRef.current = refreshJob;
 
   useEffect(() => {
     if (temConteudoIdentidade(dados)) setTemResultado(true);
@@ -220,13 +373,37 @@ export default function IdentidadeMarcaFotosTab({
   }, [stopPolling]);
 
   useEffect(() => {
-    void refreshJob(true);
-  }, [refreshJob]);
+    if (!empresaId || bootstrappedRef.current) return;
+    bootstrappedRef.current = true;
+    void (async () => {
+      try {
+        const job = await fetchIdentidadeAnaliseJob(empresaId);
+        if (!job) return;
+        const status = String(job.status || "").trim();
+        lastJobIdRef.current = String(job.id_job || "").trim() || null;
+        if (status === "completed" && job.dados_resultado) {
+          setDados(() => job.dados_resultado);
+          setCompletude(job.completude || calcCompletudeLocal(job.dados_resultado));
+          setTemResultado(true);
+          return;
+        }
+        if (status === "queued" || status === "running" || status === "failed") {
+          await discardIncompleteAnalise(
+            "A análise anterior não chegou a 100%. Desconsiderei tudo — envie as fotos e analise do zero.",
+          );
+        }
+      } catch {
+        /* silencioso no boot */
+      }
+    })();
+  }, [discardIncompleteAnalise, empresaId, setCompletude, setDados]);
 
-  const pct = completude?.percentual ?? calcCompletudeLocal(dados).percentual;
-  const pronto = completude?.pronto_para_imagem ?? calcCompletudeLocal(dados).pronto_para_imagem;
-
-  const pendingCount = fila.filter((f) => f.removable && (f.status === "pending" || f.status === "error")).length;
+  const pendingCount = fila.filter(
+    (f) =>
+      f.removable &&
+      (f.status === "pending" || f.status === "error") &&
+      pendingFilesRef.current.has(f.clientId),
+  ).length;
   const canInterpret = canEdit && pendingCount > 0 && !batchRunning;
 
   const updateFilaItem = useCallback((clientId, patch) => {
@@ -237,38 +414,76 @@ export default function IdentidadeMarcaFotosTab({
     (files) => {
       const list = Array.from(files || []).filter(isImageFile);
       if (!list.length) {
-        onMsg("Envie apenas imagens (JPEG, PNG, WebP…).", "err");
+        onMsg("Envie apenas PNG, JPG ou WebP.", "err");
         return;
       }
-      const localCount = fila.filter((item) => item.removable).length;
-      const room = Math.max(0, MAX_FOTOS_IDENTIDADE - localCount);
-      const slice = list.slice(0, room);
-      if (slice.length < list.length) {
-        onMsg(`Máximo de ${MAX_FOTOS_IDENTIDADE} fotos por análise — algumas foram ignoradas.`, "err");
-      }
-      if (!slice.length) return;
 
-      for (const file of slice) {
-        const clientId = newClientId();
-        pendingFilesRef.current.set(clientId, file);
-        setFila((prev) => [
-          ...prev,
-          {
+      setFila((prev) => {
+        const existingKeys = new Set();
+        for (const item of prev) {
+          if (!item.removable) continue;
+          const file = pendingFilesRef.current.get(item.clientId);
+          if (file) {
+            existingKeys.add(`${file.name}|${file.size}|${file.lastModified}`);
+          } else {
+            existingKeys.add(`${item.nome}|`);
+          }
+        }
+
+        const unique = [];
+        for (const file of list) {
+          const key = `${file.name}|${file.size}|${file.lastModified}`;
+          if (existingKeys.has(key)) continue;
+          existingKeys.add(key);
+          unique.push(file);
+        }
+
+        if (!unique.length) return prev;
+
+        const localCount = prev.filter((item) => item.removable).length;
+        const room = Math.max(0, MAX_FOTOS_IDENTIDADE - localCount);
+        const slice = unique.slice(0, room);
+        if (slice.length < unique.length || unique.length < list.length) {
+          if (slice.length < unique.length) {
+            onMsg(`Máximo de ${MAX_FOTOS_IDENTIDADE} fotos por análise — algumas foram ignoradas.`, "err");
+          }
+        }
+        if (!slice.length) return prev;
+
+        const nextItems = slice.map((file) => {
+          const clientId = newClientId();
+          pendingFilesRef.current.set(clientId, file);
+          return {
             clientId,
             nome: file.name,
             previewUrl: URL.createObjectURL(file),
             status: "pending",
             revokeOnUnmount: true,
             removable: true,
-          },
-        ]);
-      }
+          };
+        });
+        return [...prev, ...nextItems];
+      });
     },
-    [fila, onMsg],
+    [onMsg],
   );
+
+  function dismissCurrentJobFila() {
+    ignoreJobFilaRef.current = true;
+    if (lastJobIdRef.current) {
+      markJobFilaDismissed(empresaId, lastJobIdRef.current);
+    }
+  }
+
+  async function cancelAndResetAnalise(showMsg = true) {
+    await discardIncompleteAnalise(
+      showMsg ? "Análise cancelada. Envie as fotos e analise do zero." : "",
+    );
+  }
 
   function removeFromFila(clientId) {
     pendingFilesRef.current.delete(clientId);
+    dismissCurrentJobFila();
     setFila((prev) => {
       const item = prev.find((f) => f.clientId === clientId);
       if (item?.revokeOnUnmount && item.previewUrl?.startsWith("blob:")) {
@@ -276,16 +491,30 @@ export default function IdentidadeMarcaFotosTab({
       }
       return prev.filter((f) => f.clientId !== clientId);
     });
+    if (batchRunning) {
+      void cancelAndResetAnalise(true);
+    }
+  }
+
+  function clearFila() {
+    dismissCurrentJobFila();
+    setFila((prev) => {
+      for (const item of prev) {
+        pendingFilesRef.current.delete(item.clientId);
+        if (item?.revokeOnUnmount && item.previewUrl?.startsWith("blob:")) {
+          URL.revokeObjectURL(item.previewUrl);
+        }
+      }
+      return [];
+    });
+    if (batchRunning) {
+      void cancelAndResetAnalise(false);
+    }
+    onMsg("", "ok");
   }
 
   async function onInterpretFotos() {
     if (!empresaId || !canEdit || batchRunning) return;
-
-    const existing = await refreshJob(true);
-    if (existing && (existing.status === "queued" || existing.status === "running")) {
-      onMsg("Já existe uma análise em andamento. Vou retomar o acompanhamento dela.", "ok");
-      return;
-    }
 
     const toRun = fila.filter((f) => f.removable && (f.status === "pending" || f.status === "error"));
     if (!toRun.length) {
@@ -293,11 +522,24 @@ export default function IdentidadeMarcaFotosTab({
       return;
     }
 
+    // Sempre do zero: cancela incompleto e começa de novo.
+    ignoreJobFilaRef.current = false;
+    notifiedJobRef.current = "";
+    ownedJobIdRef.current = null;
+    setProgressResetKey((n) => n + 1);
     setBatchRunning(true);
     setAnaliseFinishing(false);
-    onMsg("Enviando fotos e iniciando a análise em background…", "ok");
+    setAnaliseProgress({
+      fotoTotal: toRun.length,
+      fotoConcluidas: 0,
+      fotoAtual: 0,
+      fase: "upload",
+      incluiSite: false,
+    });
+    onMsg("Enviando fotos e iniciando a análise do zero…", "ok");
 
     try {
+      await cancelIdentidadeAnaliseJob(empresaId).catch(() => {});
       await limparFotosAnaliseIdentidade(empresaId).catch(() => {});
 
       const uploadedIds = [];
@@ -327,17 +569,20 @@ export default function IdentidadeMarcaFotosTab({
 
       if (!uploadedIds.length) {
         setBatchRunning(false);
-        onMsg("Nenhuma foto pôde ser enviada para análise.", "err");
+        setAnaliseProgress(null);
+        onMsg("Nenhuma foto pôde ser enviada. Tente de novo do zero.", "err");
         return;
       }
 
-      const siteUrl = String(siteEmpresa || "").trim();
       const job = await startIdentidadeAnaliseJob(empresaId, {
         midia_ids: uploadedIds,
-        inclui_site: Boolean(siteUrl),
-        site_url: siteUrl || undefined,
+        inclui_site: false,
         dados_base: dados,
       });
+
+      const newJobId = String(job?.id_job || "").trim() || null;
+      ownedJobIdRef.current = newJobId;
+      lastJobIdRef.current = newJobId;
 
       for (const item of toRun) {
         pendingFilesRef.current.delete(item.clientId);
@@ -346,16 +591,12 @@ export default function IdentidadeMarcaFotosTab({
         prev.filter((item) => !toRun.some((candidate) => candidate.clientId === item.clientId && item.removable)),
       );
       await applyJobSnapshot(job, false);
-      onMsg("O Tuma segue analisando em background. Você pode sair da página e voltar depois.", "ok");
+      onMsg("Análise em andamento. Se não chegar a 100%, será preciso analisar do zero.", "ok");
     } catch (err) {
+      ownedJobIdRef.current = null;
       setBatchRunning(false);
-      const existingJob = err && typeof err === "object" ? err.job : null;
-      if (existingJob) {
-        await applyJobSnapshot(existingJob, false);
-        onMsg("Já existe uma análise em andamento. Vou acompanhar essa mesma análise.", "ok");
-        return;
-      }
-      onMsg(err instanceof Error ? err.message : "Não foi possível iniciar a análise em background.", "err");
+      setAnaliseProgress(null);
+      onMsg(err instanceof Error ? err.message : "Não foi possível iniciar a análise. Tente do zero.", "err");
     }
   }
 
@@ -365,70 +606,102 @@ export default function IdentidadeMarcaFotosTab({
         ativo={batchRunning || analiseFinishing}
         progress={analiseProgress}
         finishing={analiseFinishing}
+        resetKey={progressResetKey}
+        onCancel={canEdit && batchRunning ? () => void cancelAndResetAnalise(true) : null}
       />
 
       {canEdit ? (
-        <div
-          className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-            zoneHover ? "border-accent/50 bg-accent-muted/40" : "border-border bg-surface-elevated/40"
-          }`}
-          onDragEnter={(e) => {
-            e.preventDefault();
-            setZoneHover(true);
-          }}
-          onDragOver={(e) => e.preventDefault()}
-          onDragLeave={() => setZoneHover(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setZoneHover(false);
-            void addFiles(e.dataTransfer?.files);
-          }}
-        >
-          <p className="text-sm font-medium text-foreground">Suas fotos</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            As fotos sobem para o servidor e o Tuma continua a análise mesmo se você sair da página.
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            A logo para aparecer nas artes é enviada separadamente acima, fora desta análise.
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <button
-              type="button"
-              className={BTN_PRIMARIO}
-              disabled={batchRunning}
-              onClick={() => fileRef.current?.click()}
-            >
-              Escolher arquivos
-            </button>
-          </div>
+        <>
           <input
             ref={fileRef}
             type="file"
-            accept="image/*"
+            accept={FOTOS_ANALISE_ACCEPT}
             multiple
             className="sr-only"
+            tabIndex={-1}
             onChange={(e) => {
-              void addFiles(e.target.files);
+              addFiles(e.target.files);
               e.target.value = "";
             }}
           />
-        </div>
+          <div
+            className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+              zoneHover ? "border-accent/50 bg-accent-muted/40" : "border-border bg-surface-elevated/40"
+            }`}
+            onDragEnter={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              dragDepthRef.current += 1;
+              setZoneHover(true);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+              if (dragDepthRef.current === 0) setZoneHover(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              dragDepthRef.current = 0;
+              setZoneHover(false);
+              addFiles(filesFromDataTransfer(e.dataTransfer));
+            }}
+          >
+            <p className="text-sm font-medium text-foreground">Posts e artes da marca</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Envie prints de posts com texto e layout — não só produto. A IA usa isso para cores, frases e jeito
+              de postar.
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Arraste as fotos para cá e toque em Analisar. Se a análise não terminar, o progresso some e você começa do zero.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                className={BTN_PRIMARIO}
+                disabled={batchRunning}
+                onClick={() => fileRef.current?.click()}
+              >
+                Escolher arquivos
+              </button>
+            </div>
+          </div>
+        </>
       ) : null}
 
       {fila.length > 0 ? (
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-medium text-foreground">Fila para análise ({fila.length})</p>
-            {canEdit ? (
-              <button
-                type="button"
-                className={BTN_PRIMARIO}
-                disabled={!canInterpret}
-                onClick={() => void onInterpretFotos()}
-              >
-                {batchRunning ? "Análise em andamento…" : `Analisar ${pendingCount || fila.length} foto(s)`}
-              </button>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {canEdit && !batchRunning ? (
+                <button
+                  type="button"
+                  className="rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition hover:border-foreground/25 hover:text-foreground"
+                  onClick={clearFila}
+                >
+                  Limpar fila
+                </button>
+              ) : null}
+              {canEdit ? (
+                <button
+                  type="button"
+                  className={BTN_PRIMARIO}
+                  disabled={!canInterpret}
+                  onClick={() => void onInterpretFotos()}
+                >
+                  {batchRunning
+                    ? "Análise em andamento…"
+                    : `Analisar ${pendingCount || fila.length} foto(s)`}
+                </button>
+              ) : null}
+            </div>
           </div>
           <ul className="space-y-2">
             {fila.map((item) => (
@@ -456,29 +729,23 @@ export default function IdentidadeMarcaFotosTab({
                     {statusLabel(item.status, item.error)}
                   </p>
                 </div>
-                {canEdit && !batchRunning && item.removable ? (
+                {canEdit && !batchRunning ? (
                   <button
                     type="button"
-                    className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
                     onClick={() => removeFromFila(item.clientId)}
-                    aria-label="Remover da fila"
+                    aria-label={`Remover ${item.nome} da fila`}
+                    title="Remover"
                   >
-                    Remover
+                    <span aria-hidden className="text-lg leading-none">
+                      ×
+                    </span>
                   </button>
                 ) : null}
               </li>
             ))}
           </ul>
         </div>
-      ) : null}
-
-      {(batchRunning || temResultado) ? (
-        <IdentidadeMarcaProgressBar
-          percentual={pct}
-          prontoParaImagem={pronto}
-          dados={dados}
-          batchLabel={null}
-        />
       ) : null}
 
       {temResultado && !batchRunning ? (

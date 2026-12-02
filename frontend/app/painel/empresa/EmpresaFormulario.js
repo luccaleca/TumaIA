@@ -69,7 +69,7 @@ export default function EmpresaFormulario({
             type="text"
             required
             autoComplete="organization"
-            placeholder="Ex.: Ótica Santo Grau"
+            placeholder="Nome da sua empresa"
             value={form.nome_fantasia}
             onChange={(e) => setField("nome_fantasia", e.target.value)}
             disabled={!canEdit}

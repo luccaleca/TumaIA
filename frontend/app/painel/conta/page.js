@@ -14,6 +14,12 @@ import {
   formatarDataContaPtBr,
   montarBodyPatchConta,
 } from "../../../lib/contaProfile";
+import { getEmpresaAtivaId } from "../../../lib/empresaAtiva";
+import { planoById } from "../../../lib/planosCatalog";
+import {
+  clearPlanoSimuladoLocal,
+  loadPlanoSimuladoLocal,
+} from "../../../lib/planoSimulado";
 
 export default function ContaPage() {
   const router = useRouter();
@@ -22,6 +28,7 @@ export default function ContaPage() {
   const [msg, setMsg] = useState("");
   const [msgKind, setMsgKind] = useState("ok");
   const [usuarioMeta, setUsuarioMeta] = useState({ data_criacao: null });
+  const [planoConta, setPlanoConta] = useState(null);
   const [form, setForm] = useState({
     nome: "",
     email: "",
@@ -30,7 +37,8 @@ export default function ContaPage() {
 
   useEffect(() => {
     let active = true;
-    fetchMe().then(({ ok, usuario }) => {
+    (async () => {
+      const { ok, usuario } = await fetchMe();
       if (!active) return;
       if (!ok || !usuario) {
         clearToken();
@@ -45,8 +53,32 @@ export default function ContaPage() {
       setUsuarioMeta({
         data_criacao: usuario.data_criacao ?? null,
       });
+
+      const idEmpresa = getEmpresaAtivaId();
+      const qs = idEmpresa ? `?id_empresa=${encodeURIComponent(idEmpresa)}` : "";
+      const planoRes = await authApiFetchWithToken(`/empresas/plano-atual${qs}`);
+      if (!active) return;
+      const planoApi = planoRes.ok ? planoRes.json?.plano ?? null : null;
+      if (planoApi?.nome) {
+        clearPlanoSimuladoLocal();
+        setPlanoConta({
+          nome: planoApi.nome,
+          valor_mensal: planoApi.valor_mensal,
+        });
+      } else {
+        const local = loadPlanoSimuladoLocal();
+        if (local) {
+          const cat = planoById(local.plano_id);
+          setPlanoConta({
+            nome: local.nome || cat?.nome || local.plano_id,
+            valor_mensal: cat?.precoNumero ?? null,
+          });
+        } else {
+          setPlanoConta(null);
+        }
+      }
       setLoading(false);
-    });
+    })();
     return () => {
       active = false;
     };
@@ -236,12 +268,6 @@ export default function ContaPage() {
               >
                 {saving ? "Salvando…" : "Salvar alterações"}
               </button>
-              <Link
-                href="/painel/configuracao"
-                className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
-              >
-                Preferências do painel
-              </Link>
             </div>
           </form>
 
@@ -260,35 +286,41 @@ export default function ContaPage() {
         </section>
 
         <section className="rounded-3xl border border-border bg-surface p-6 sm:p-8">
-          <div
-            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent/15 text-accent"
-            aria-hidden
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={1.75}
-              stroke="currentColor"
-              className="h-6 w-6"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z"
-              />
-            </svg>
-          </div>
-          <h2 className="mt-4 font-[family-name:var(--font-display)] text-xl font-semibold text-foreground">
-            Senha e segurança
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-semibold text-foreground">
+            Plano da conta
           </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            A senha de acesso não é alterada nesta tela. Use recuperação de senha na página de{" "}
-            <Link href="/login" className="font-medium text-accent underline-offset-2 hover:underline">
-              entrar
-            </Link>{" "}
-            quando disponível no seu ambiente, ou peça suporte para redefinir.
-          </p>
+          {planoConta ? (
+            <Link
+              href="/painel/conta/plano"
+              className="mt-4 block rounded-2xl border border-accent/25 bg-accent-muted/40 px-4 py-4 transition hover:border-accent/50 hover:bg-accent-muted/60"
+            >
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent">Ativo</p>
+              <p className="mt-1 text-2xl font-bold text-foreground">Plano {planoConta.nome}</p>
+              {planoConta.valor_mensal != null ? (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  R${" "}
+                  {Number(planoConta.valor_mensal).toLocaleString("pt-BR", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                  /mês
+                </p>
+              ) : null}
+              <p className="mt-3 text-sm font-medium text-accent">Detalhes</p>
+            </Link>
+          ) : (
+            <div className="mt-4">
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Nenhum plano vinculado a esta conta.
+              </p>
+              <Link
+                href="/#planos"
+                className="mt-4 inline-flex min-h-10 items-center rounded-full bg-accent px-5 text-sm font-bold text-[#06120c]"
+              >
+                Escolher plano
+              </Link>
+            </div>
+          )}
         </section>
       </div>
     </main>

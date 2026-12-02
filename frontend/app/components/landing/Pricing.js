@@ -27,7 +27,7 @@ function PlanCard({ plano, index }) {
             </li>
           ))}
         </ul>
-        <Button href="/cadastro" variant={variant} size="lg" className="lp-plan__cta">
+        <Button href={`/pagamento?plano=${plano.id}`} variant={variant} size="lg" className="lp-plan__cta">
           Começar agora
         </Button>
       </article>

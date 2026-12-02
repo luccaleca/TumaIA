@@ -20,7 +20,7 @@ export default function IdentidadeMarcaProgressBar({
     >
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <p className={`font-medium text-foreground ${compact ? "text-xs" : "text-sm"}`}>Progresso</p>
+          <p className={`font-medium text-foreground ${compact ? "text-xs" : "text-sm"}`}>Progresso da marca</p>
           {batchLabel ? (
             <p className={`mt-0.5 text-muted-foreground ${compact ? "text-[11px] leading-snug" : "text-xs"}`}>
               {batchLabel}

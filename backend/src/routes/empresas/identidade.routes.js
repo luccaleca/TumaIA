@@ -21,6 +21,7 @@ import {
 } from "../../services/identidadeMarcaService.js";
 import { getAgenteMarcaForEmpresa } from "../../services/brandAgentService.js";
 import {
+  cancelIdentidadeAnaliseJob,
   createIdentidadeAnaliseJob,
   findLatestIdentidadeAnaliseJob,
 } from "../../services/identidadeAnaliseJobService.js";
@@ -270,6 +271,41 @@ export function registerIdentidadeRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.createIdentidadeAnaliseJob:", e);
+      if (!res.headersSent) res.status(500).json({ error: msg });
+    }
+  });
+
+  r.post("/:idEmpresa/identidade/analise-job/cancel", async (req, res) => {
+    try {
+      const idEmpresa = z.string().uuid().safeParse(req.params.idEmpresa);
+      if (!idEmpresa.success) {
+        res.status(400).json({ error: "id_empresa inválido" });
+        return;
+      }
+      const supabase = db();
+      if (!supabase) {
+        res.status(503).json({ error: "Supabase não configurado" });
+        return;
+      }
+      const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
+        supabase,
+        idEmpresa.data,
+        req.usuario.id_usuario,
+      );
+      if (ePerm) {
+        res.status(500).json({ error: ePerm.message });
+        return;
+      }
+      if (!membro || !podeGerenciarMidias(membro.cargo)) {
+        res.status(403).json({ error: "Sem permissão para cancelar análise da identidade" });
+        return;
+      }
+
+      const out = await cancelIdentidadeAnaliseJob(supabase, idEmpresa.data);
+      res.json({ ok: true, cancelled: out.cancelled === true, job: out.job });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Erro interno";
+      console.error("empresas.cancelIdentidadeAnaliseJob:", e);
       if (!res.headersSent) res.status(500).json({ error: msg });
     }
   });

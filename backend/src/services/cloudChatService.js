@@ -2,9 +2,13 @@
  * Chat cloud (sessão reutilizada) — motor conversacional externo ao Ollama.
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { Agent } from "tuma-cloud-chat-sdk";
 import { env } from "../config.js";
 import { buildConversaNaturalPromptHint } from "./chatConversaNatural.js";
+import { parseJsonFromLlmContent } from "./llamaJsonParse.js";
 
 const SESSION_TTL_MS_DEFAULT = 25 * 60 * 1000;
 const MAX_WARM_SESSIONS = 8;
@@ -42,13 +46,44 @@ export function resolveCloudChatModel() {
   return { id: raw };
 }
 
+function resolveLocalAgentCwd() {
+  const configured = String(env.CHAT_CLOUD_LOCAL_CWD || "").trim();
+  if (configured) {
+    fs.mkdirSync(configured, { recursive: true });
+    return configured;
+  }
+  const dir = path.join(os.tmpdir(), "tumaia-chat-agent");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 function buildAgentOptions() {
   const model = resolveCloudChatModel();
-  return {
+  const runtime = String(env.CHAT_CLOUD_RUNTIME || "local").trim().toLowerCase();
+  /** @type {Record<string, unknown>} */
+  const opts = {
     apiKey: resolveApiKey(),
     model,
     cloud: { skipReviewerRequest: true },
   };
+  if (runtime !== "cloud") {
+    opts.local = { cwd: resolveLocalAgentCwd() };
+  }
+  return opts;
+}
+
+/**
+ * @param {string} dataUrl
+ * @returns {{ data: string, mimeType: string } | null}
+ */
+function parseDataUrlImage(dataUrl) {
+  const raw = String(dataUrl || "").trim();
+  const m = /^data:([^;]+);base64,(.+)$/i.exec(raw);
+  if (!m) return null;
+  const mimeType = String(m[1] || "image/png").trim().toLowerCase() || "image/png";
+  const data = String(m[2] || "").trim();
+  if (!data) return null;
+  return { data, mimeType };
 }
 
 function resolveTimeoutMs() {
@@ -335,5 +370,55 @@ export async function promptCloudChat(input) {
       throw e;
     }
     throw err;
+  }
+}
+
+/**
+ * One-shot JSON via o mesmo agente cloud do chat (sem XAI_API_KEY).
+ * @param {string} promptUser
+ * @param {{ imageDataUrl?: string | null, temperatureHint?: string }} [opts]
+ * @returns {Promise<{ parsed: unknown, model: string, rawContent: string }>}
+ */
+export async function promptCloudJson(promptUser, opts = {}) {
+  const prompt = String(promptUser || "").trim();
+  if (!prompt) throw new Error("Prompt vazio");
+
+  const image = opts.imageDataUrl ? parseDataUrlImage(opts.imageDataUrl) : null;
+  const modelId = resolveCloudChatModel().id;
+  const agentOpts = buildAgentOptions();
+  const agent = await Agent.create(agentOpts);
+
+  const text = [
+    prompt,
+    "",
+    "Responda APENAS um JSON válido (sem markdown, sem texto fora do JSON).",
+  ].join("\n");
+
+  /** @type {string | { text: string, images?: Array<{ data: string, mimeType: string }> }} */
+  const message = image
+    ? { text, images: [{ data: image.data, mimeType: image.mimeType }] }
+    : text;
+
+  try {
+    const run = await agent.send(message);
+    const result = await waitForRun(run);
+    const content = String(result?.result || "").trim();
+    if (!content) throw new Error("Resposta vazia do agente cloud.");
+    const parseResult = parseJsonFromLlmContent(content);
+    if (!parseResult.ok) {
+      const e = new Error("O agente cloud retornou JSON inválido");
+      e.rawContent = parseResult.raw;
+      throw e;
+    }
+    return { parsed: parseResult.parsed, model: modelId, rawContent: content };
+  } catch (err) {
+    if (err && typeof err === "object" && "isRetryable" in err) {
+      const e = new Error(err.message || "Falha ao chamar o agente cloud");
+      e.isRetryable = err.isRetryable;
+      throw e;
+    }
+    throw err;
+  } finally {
+    await disposeSessionEntry({ agent });
   }
 }

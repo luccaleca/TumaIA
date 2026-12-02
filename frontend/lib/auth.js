@@ -1,8 +1,6 @@
 const TOKEN_KEY = "tuma_demo_access_token";
 const REFRESH_TOKEN_KEY = "tuma_demo_refresh_token";
 const API_BASE_KEY = "tuma_demo_api_base";
-/** Só desenvolvimento: o layout do painel ignora `fetchMe` se esta chave estiver em sessionStorage. */
-export const DEV_DASHBOARD_PREVIEW_KEY = "tuma_dev_dashboard_preview";
 const DEFAULT_FETCH_TIMEOUT_MS = 25000;
 
 /** Prefixo proxied pelo Next (`next.config.mjs`) até o backend; porta só em backend/.env. */
@@ -88,15 +86,6 @@ export function loadToken() {
 
 export function clearToken() {
   saveToken(null, null);
-}
-
-export function clearDevDashboardPreview() {
-  if (typeof window === "undefined") return;
-  try {
-    sessionStorage.removeItem(DEV_DASHBOARD_PREVIEW_KEY);
-  } catch {
-    /* ignore */
-  }
 }
 
 export function loadRefreshToken() {

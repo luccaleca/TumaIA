@@ -174,7 +174,7 @@ export default function IdentidadeMarcaCamposImagem({
           value={String(dados.papel_agente || "")}
           disabled={!canEdit}
           onChange={(e) => onFieldChange("papel_agente", e.target.value.slice(0, 12000))}
-          placeholder={`Exemplo:\n\nSomos a FYT. Tom direto, sem firula.\nNas artes: produto grande, cores da marca, sem layout genérico de IA.\nTextos curtos e confantes.\nNunca inventar sabor ou embalagem que não temos no acervo.`}
+          placeholder={`Exemplo:\n\nSomos uma cafeteria do bairro. Falamos de forma simples e amigável.\nNas artes: foto do produto em destaque, cores da marca, texto curto e fácil de ler.\nNão inventar produtos, preços ou promoções que não existam no acervo.`}
           className={`${PAPER_CLASS} mt-3`}
         />
       </section>

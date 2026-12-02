@@ -1,11 +1,46 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  isIdentidadeAnaliseJobStale,
   mergeIdentidadeSugestaoJob,
   serializeIdentidadeAnaliseJobRow,
 } from "../../backend/src/services/identidadeAnaliseJobService.js";
 
 describe("identidadeAnaliseJobService", () => {
+  it("marca job ativo sem atualização recente como stale", () => {
+    const now = Date.parse("2026-06-01T12:00:00.000Z");
+    assert.equal(
+      isIdentidadeAnaliseJobStale(
+        {
+          status: "running",
+          data_atualizacao: "2026-06-01T11:50:00.000Z",
+        },
+        now,
+      ),
+      true,
+    );
+    assert.equal(
+      isIdentidadeAnaliseJobStale(
+        {
+          status: "running",
+          data_atualizacao: "2026-06-01T11:55:00.000Z",
+        },
+        now,
+      ),
+      false,
+    );
+    assert.equal(
+      isIdentidadeAnaliseJobStale(
+        {
+          status: "failed",
+          data_atualizacao: "2026-06-01T11:40:00.000Z",
+        },
+        now,
+      ),
+      false,
+    );
+  });
+
   it("mescla sugestão sem sobrescrever textos já preenchidos", () => {
     const merged = mergeIdentidadeSugestaoJob(
       {

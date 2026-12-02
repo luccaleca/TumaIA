@@ -30,7 +30,8 @@ export default function IdentidadeMarcaSection({
   siteEmpresa = "",
   onEmpresaLogoSynced,
 }) {
-  const [fotosOpen, setFotosOpen] = useState(false);
+  /** @type {'manual' | 'ia' | null} */
+  const [modoPreenchimento, setModoPreenchimento] = useState(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
@@ -58,8 +59,13 @@ export default function IdentidadeMarcaSection({
       return;
     }
     const id = result.json?.identidade;
-    setDados(dadosFromApi(id?.dados));
+    const nextDados = dadosFromApi(id?.dados);
+    setDados(nextDados);
     setCompletude(id?.completude || null);
+    setModoPreenchimento((prev) => {
+      if (prev) return prev;
+      return temConteudoIdentidade(nextDados) ? "manual" : null;
+    });
   }, [empresaId, onMsg]);
 
   const loadMidiasIdentidade = useCallback(async () => {
@@ -178,7 +184,7 @@ export default function IdentidadeMarcaSection({
     setDados(dadosFromApi(id?.dados));
     setCompletude(id?.completude || calcCompletudeLocal(emptyDados));
     setLockedFields(new Set());
-    setFotosOpen(false);
+    setModoPreenchimento(null);
     setAgentePreview("");
     setShowDetalhesAgente(false);
     void loadMidiasIdentidade();
@@ -225,30 +231,79 @@ export default function IdentidadeMarcaSection({
           onMsg={onMsg}
         />
 
-        <IdentidadeMarcaCamposImagem
-          dados={dados}
-          canEdit={canEdit}
-          onFieldChange={onManualFieldChange}
-        />
+        <section className="rounded-xl border border-border bg-surface-elevated/40 p-4">
+          <p className="text-sm font-semibold text-foreground">Como preencher a marca?</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Escolha um caminho. Você pode trocar depois — o que já estiver salvo continua.
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={!canEdit && modoPreenchimento !== "manual"}
+              onClick={() => setModoPreenchimento("manual")}
+              className={`rounded-xl border px-4 py-4 text-left transition ${
+                modoPreenchimento === "manual"
+                  ? "border-accent bg-accent-muted/50 ring-1 ring-accent/30"
+                  : "border-border bg-surface hover:border-foreground/25"
+              }`}
+            >
+              <p className="text-sm font-semibold text-foreground">Preencher manualmente</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Você escreve cores, estilo e o papel da marca do seu jeito.
+              </p>
+            </button>
+            <button
+              type="button"
+              disabled={!canEdit && modoPreenchimento !== "ia"}
+              onClick={() => setModoPreenchimento("ia")}
+              className={`rounded-xl border px-4 py-4 text-left transition ${
+                modoPreenchimento === "ia"
+                  ? "border-accent bg-accent-muted/50 ring-1 ring-accent/30"
+                  : "border-border bg-surface hover:border-foreground/25"
+              }`}
+            >
+              <p className="text-sm font-semibold text-foreground">Preencher com a IA</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Envie posts reais da marca para a IA ler cores, frases e o jeito de postar.
+              </p>
+            </button>
+          </div>
+        </section>
 
-        <section className="rounded-xl border border-dashed border-border/80">
-          <button
-            type="button"
-            onClick={() => setFotosOpen((v) => !v)}
-            className="flex w-full items-center justify-between px-4 py-3 text-left"
-          >
-            <span>
-              <span className="block text-sm font-medium text-foreground">Atalho: preencher com posts</span>
-              <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                Opcional — envie fotos e o Tuma sugere cores/estilo. Depois você edita o papel.
-              </span>
-            </span>
-            <span className="text-muted-foreground" aria-hidden>
-              {fotosOpen ? "▾" : "▸"}
-            </span>
-          </button>
-          {fotosOpen ? (
-            <div className="border-t border-border px-4 pb-4 pt-3">
+        {modoPreenchimento === "manual" ? (
+          <IdentidadeMarcaCamposImagem
+            dados={dados}
+            canEdit={canEdit}
+            onFieldChange={onManualFieldChange}
+          />
+        ) : null}
+
+        {modoPreenchimento === "ia" ? (
+          <div className="rounded-xl border border-border bg-surface-elevated/30 p-4">
+            <p className="text-sm font-semibold text-foreground">Como a IA entende melhor a sua empresa</p>
+            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+              Não basta uma foto solta do produto. Envie <strong className="font-medium text-foreground">2 a 4 posts
+              reais</strong> que vocês já publicaram (print do feed, Stories ou artes prontas). Assim a IA consegue
+              ler juntos:
+            </p>
+            <ul className="mt-3 space-y-2 text-xs leading-relaxed text-muted-foreground">
+              <li>
+                <strong className="font-medium text-foreground">Cores</strong> — a paleta que se repete nas peças
+              </li>
+              <li>
+                <strong className="font-medium text-foreground">Frases</strong> — headlines, tom e o jeito de falar
+                com o cliente
+              </li>
+              <li>
+                <strong className="font-medium text-foreground">Jeito de postar</strong> — layout, foco no produto,
+                tipografia e o que costuma aparecer em toda arte
+              </li>
+            </ul>
+            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+              Evite foto de estoque, selfie ou imagem sem texto da marca. Depois da análise, revise o que saiu e
+              salve.
+            </p>
+            <div className="mt-5">
               <IdentidadeMarcaFotosTab
                 empresaId={empresaId}
                 canEdit={canEdit}
@@ -263,8 +318,8 @@ export default function IdentidadeMarcaSection({
                 temConteudoInicial={temConteudoIdentidade(dados)}
               />
             </div>
-          ) : null}
-        </section>
+          </div>
+        ) : null}
 
         {agentePreview ? (
           <div>
@@ -292,15 +347,27 @@ export default function IdentidadeMarcaSection({
         </p>
 
         {msg ? (
-          <p
-            className={`rounded-lg border px-3 py-2 text-sm ${
+          <div
+            className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${
               msgKind === "err"
                 ? "border-red-300 bg-red-50 text-red-900 dark:border-red-500/35 dark:bg-red-950/40 dark:text-red-100"
                 : "border-accent/30 bg-accent-muted text-foreground"
             }`}
+            role={msgKind === "err" ? "alert" : "status"}
           >
-            {msg}
-          </p>
+            <p className="min-w-0 flex-1">{msg}</p>
+            <button
+              type="button"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full opacity-70 transition hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
+              onClick={() => setMsg("")}
+              aria-label="Fechar mensagem"
+              title="Fechar"
+            >
+              <span aria-hidden className="text-lg leading-none">
+                ×
+              </span>
+            </button>
+          </div>
         ) : null}
       </div>
 

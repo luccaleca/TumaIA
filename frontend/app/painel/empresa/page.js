@@ -30,6 +30,10 @@ import {
   resolveEmpresaAtivaId,
   setEmpresaAtiva,
 } from "../../../lib/empresaAtiva";
+import {
+  clearPlanoSimuladoLocal,
+  loadPlanoSimuladoLocal,
+} from "../../../lib/planoSimulado";
 
 const emptyEmpresa = { ...emptyEmpresaFields };
 
@@ -312,6 +316,25 @@ export default function EmpresaPage() {
           forceEmpresaId: postNova && empresa?.id_empresa ? empresa.id_empresa : undefined,
           autoSelectFirst: false,
         });
+      }
+
+      if (postNova && empresa?.id_empresa) {
+        const pendente = loadPlanoSimuladoLocal();
+        if (pendente?.plano_id) {
+          const ativar = await authApiFetchWithToken("/empresas/plano-simulado", {
+            method: "POST",
+            body: JSON.stringify({
+              plano: pendente.plano_id,
+              id_empresa: empresa.id_empresa,
+            }),
+          });
+          if (ativar.ok && !ativar.json?.precisa_empresa) {
+            clearPlanoSimuladoLocal();
+            setMsg(`Empresa criada. Plano ${pendente.nome || pendente.plano_id} ativado.`);
+            setMsgKind("ok");
+            window.dispatchEvent(new Event(EMPRESA_ATIVA_CHANGE_EVENT));
+          }
+        }
       }
     } finally {
       setSaving(false);

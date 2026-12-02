@@ -5,14 +5,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import {
   authApiFetch,
-  clearDevDashboardPreview,
-  DEV_DASHBOARD_PREVIEW_KEY,
   formatAuthError,
   hasValidSession,
   normalizeEmailClient,
   normalizeSenhaClient,
   saveToken,
 } from "../../lib/auth";
+import { normalizePlanoId } from "../../lib/planosCatalog";
 import AuthLayout, { AuthField, AuthMessage, AuthPasswordField, AuthSubmitButton } from "../components/AuthLayout";
 
 function LoginForm() {
@@ -25,18 +24,20 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const emailFromQuery = params.get("email") || "";
   const cadastroOk = params.get("cadastro") === "ok";
+  const planoId = normalizePlanoId(params.get("plano"));
+  const destAposLogin = planoId ? `/pagamento?plano=${encodeURIComponent(planoId)}` : "/painel";
   const displayMsg = msg || (cadastroOk ? "Cadastro concluído. Entre com sua senha." : "");
   const displayKind = msg ? msgKind : "ok";
 
   useEffect(() => {
     let active = true;
     hasValidSession().then((isLogged) => {
-      if (active && isLogged) router.replace("/painel");
+      if (active && isLogged) router.replace(destAposLogin);
     });
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, destAposLogin]);
 
   useEffect(() => {
     if (!emailFromQuery) return;
@@ -76,9 +77,8 @@ function LoginForm() {
         saveToken(null, null);
         return;
       }
-      clearDevDashboardPreview();
       saveToken(token, refreshToken);
-      router.push("/painel");
+      router.push(destAposLogin);
     } catch (err) {
       setMsg(err instanceof Error ? err.message : String(err));
       setMsgKind("err");
@@ -88,17 +88,12 @@ function LoginForm() {
     }
   }
 
-  function onEntrarModoDev() {
-    sessionStorage.setItem(DEV_DASHBOARD_PREVIEW_KEY, "1");
-    router.push("/painel");
-  }
-
   return (
     <AuthLayout
       variant="login"
       title="Entrar no TumaIA"
       subtitle="Use seu e-mail e senha para acessar o painel."
-      switchHref="/cadastro"
+      switchHref={planoId ? `/cadastro?plano=${encodeURIComponent(planoId)}` : "/cadastro"}
       switchLabel="Criar conta"
       switchAriaLabel="Ir para cadastro"
     >
@@ -132,22 +127,12 @@ function LoginForm() {
 
       <AuthMessage kind={displayKind}>{displayMsg}</AuthMessage>
 
-      {process.env.NODE_ENV === "development" && (
-        <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-center text-xs text-amber-900">
-          <p className="mb-2">Supabase pausado ou sem conexão?</p>
-          <button
-            type="button"
-            onClick={onEntrarModoDev}
-            className="rounded bg-amber-600 px-3 py-1.5 font-medium text-white transition hover:bg-amber-500"
-          >
-            Acessar Painel em Modo Demonstração (Preview)
-          </button>
-        </div>
-      )}
-
       <p className="auth-mobile-switch mt-5 text-center text-sm text-slate-600 md:hidden">
         Ainda não tem conta?{" "}
-        <Link className="auth-link-accent" href="/cadastro">
+        <Link
+          className="auth-link-accent"
+          href={planoId ? `/cadastro?plano=${encodeURIComponent(planoId)}` : "/cadastro"}
+        >
           Criar cadastro
         </Link>
       </p>

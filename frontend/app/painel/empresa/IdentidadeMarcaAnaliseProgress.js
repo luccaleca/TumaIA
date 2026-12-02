@@ -72,15 +72,27 @@ function calcularFaixa(progress, finishing) {
  *   ativo: boolean,
  *   progress?: AnaliseProgresso | null,
  *   finishing?: boolean,
+ *   onCancel?: (() => void) | null,
+ *   resetKey?: string | number | null,
  * }} props
  */
-export default function IdentidadeMarcaAnaliseProgress({ ativo, progress, finishing = false }) {
+export default function IdentidadeMarcaAnaliseProgress({
+  ativo,
+  progress,
+  finishing = false,
+  onCancel = null,
+  resetKey = null,
+}) {
   const [displayPct, setDisplayPct] = useState(8);
   const faixaRef = useRef({ piso: 8, teto: 14 });
 
   useEffect(() => {
     faixaRef.current = calcularFaixa(progress, finishing);
   }, [progress, finishing]);
+
+  useEffect(() => {
+    setDisplayPct(8);
+  }, [resetKey]);
 
   useEffect(() => {
     if (!ativo) {
@@ -105,7 +117,7 @@ export default function IdentidadeMarcaAnaliseProgress({ ativo, progress, finish
     };
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
-  }, [ativo, finishing]);
+  }, [ativo, finishing, resetKey]);
 
   if (!ativo && !finishing) return null;
 
@@ -119,12 +131,27 @@ export default function IdentidadeMarcaAnaliseProgress({ ativo, progress, finish
       aria-live="polite"
       aria-busy="true"
     >
-      <div className="flex flex-wrap items-end justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-foreground">Análise em andamento</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{rotulo}</p>
         </div>
-        <p className="text-lg font-semibold tabular-nums text-foreground">{pctShown}%</p>
+        <div className="flex items-center gap-2">
+          <p className="text-lg font-semibold tabular-nums text-foreground">{pctShown}%</p>
+          {onCancel && !finishing ? (
+            <button
+              type="button"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              onClick={onCancel}
+              aria-label="Cancelar análise e reiniciar"
+              title="Cancelar e reiniciar"
+            >
+              <span aria-hidden className="text-lg leading-none">
+                ×
+              </span>
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <div

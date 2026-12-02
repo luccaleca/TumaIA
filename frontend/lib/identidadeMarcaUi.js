@@ -355,6 +355,23 @@ export async function startIdentidadeAnaliseJob(empresaId, body) {
 }
 
 /**
+ * Cancela análise em andamento para o progresso sumir e o usuário reiniciar no painel.
+ * @param {string} empresaId
+ */
+export async function cancelIdentidadeAnaliseJob(empresaId) {
+  const result = await authApiFetchWithToken(
+    `/empresas/${encodeURIComponent(empresaId)}/identidade/analise-job/cancel`,
+    { method: "POST", body: "{}" },
+  );
+  if (!result.ok || result.networkError) {
+    throw new Error(
+      result.networkError?.message || result.json?.error || "Falha ao cancelar a análise.",
+    );
+  }
+  return result.json?.job || null;
+}
+
+/**
  * Upload da identidade. A logo fica salva para artes; fotos de análise ficam ocultas e podem ser reusadas por jobs.
  * @param {string} empresaId
  * @param {File} file
@@ -365,7 +382,7 @@ export async function uploadImagemIdentidade(empresaId, file, kind = "logo") {
   if (kind === "logo") {
     const mime = String(file.type || "").toLowerCase();
     if (!mime.startsWith("image/")) {
-      throw new Error("Envie uma imagem (PNG sem fundo é o ideal).");
+      throw new Error("Envie uma imagem (PNG, JPG ou WebP).");
     }
     const { width, height } = await readImageFileDimensions(file);
     const dimErr = validateLogoIdentidadeArquivo(width, height);

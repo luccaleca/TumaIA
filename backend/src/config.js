@@ -127,11 +127,13 @@ const envSchema = z.object({
     (v) => (v === "" || v === undefined ? 90_000 : Number(v)),
     z.number().int().min(5_000).max(180_000),
   ),
-  /** Modelo multimodal para análise de imagem (ex. `llava:7b` no Ollama). */
+  /** Legado Ollama vision (não usado na análise de marca). */
   LLAMA_VISION_MODEL: z.preprocess(empty, z.string().min(1).optional()),
-  /** Vision só para identidade da marca (ex. `llava:13b` ou `llama3.2-vision:11b`). */
+  /** Legado — identidade usa CHAT_CLOUD_MODEL. */
   IDENTIDADE_VISION_MODEL: z.preprocess(empty, z.string().min(1).optional()),
-  /** Texto só para identidade (site/legenda sem imagem). */
+  /** Legado xAI vision (não usado na análise de marca padrão). */
+  GROK_VISION_MODEL: z.preprocess(empty, z.string().min(1).optional()),
+  /** Legado — identidade usa CHAT_CLOUD_MODEL. */
   IDENTIDADE_ANALISE_MODEL: z.preprocess(empty, z.string().min(1).optional()),
   LLAMA_API_KEY: z.preprocess(empty, z.string().optional()),
   LLAMA_DAILY_TOKEN_BUDGET: z.preprocess(empty, z.coerce.number().int().positive().optional()),

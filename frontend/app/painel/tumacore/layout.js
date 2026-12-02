@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  DEV_DASHBOARD_PREVIEW_KEY,
   authApiFetchWithToken,
   fetchMe,
 } from "../../../lib/auth";
@@ -34,16 +33,6 @@ export default function TumaCoreLayout({ children }) {
 
   useEffect(() => {
     let active = true;
-    if (
-      typeof window !== "undefined" &&
-      process.env.NODE_ENV === "development" &&
-      sessionStorage.getItem(DEV_DASHBOARD_PREVIEW_KEY) === "1"
-    ) {
-      setAllowed(true);
-      return () => {
-        active = false;
-      };
-    }
 
     (async () => {
       if (empresaScope) {

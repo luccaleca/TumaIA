@@ -5,13 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ThemeProvider, useTheme } from "../components/ThemeProvider";
 import {
-  DEV_DASHBOARD_PREVIEW_KEY,
   authApiFetchWithToken,
-  clearDevDashboardPreview,
   clearToken,
   fetchMe,
 } from "../../lib/auth";
 import { EMPRESA_ATIVA_CHANGE_EVENT, getEmpresaAtivaId } from "../../lib/empresaAtiva";
+import { loadPlanoSimuladoLocal } from "../../lib/planoSimulado";
 import { isDonoPlataformaUsuario } from "../../lib/plataformaAdmin";
 import { isAdminTumaCoreEmpresa } from "../../lib/tumacoreEmpresa";
 
@@ -67,17 +66,6 @@ function IconAgendados() {
   );
 }
 
-function IconConfiguracao() {
-  return (
-    <NavIcon>
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.75} stroke="currentColor" className="h-[18px] w-[18px]">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a7.713 7.713 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
-      </svg>
-    </NavIcon>
-  );
-}
-
 function IconConta() {
   return (
     <NavIcon>
@@ -127,27 +115,23 @@ function PlanoBadge({ plano, carregado }) {
   if (!carregado) return null;
   if (!plano) {
     return (
-      <span
-        className="hidden shrink-0 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground sm:inline"
-        title="Esta empresa ainda não tem um plano ativo"
+      <Link
+        href="/#planos"
+        className="hidden shrink-0 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground transition hover:border-foreground/25 sm:inline"
+        title="Escolher um plano"
       >
         Sem plano
-      </span>
+      </Link>
     );
   }
-  const vigente = plano.vigente !== false;
   return (
-    <span
-      className={`hidden shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold sm:inline ${
-        vigente
-          ? "bg-accent/15 text-accent ring-1 ring-accent/30"
-          : "bg-muted text-muted-foreground ring-1 ring-border"
-      }`}
-      title={vigente ? `Plano ${plano.nome}` : `Plano ${plano.nome} (assinatura inativa)`}
+    <Link
+      href="/painel/conta/plano"
+      className="hidden shrink-0 rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-bold text-accent ring-1 ring-accent/30 transition hover:opacity-90 sm:inline"
+      title="Detalhes do plano"
     >
       Plano {plano.nome}
-      {vigente ? "" : " · inativo"}
-    </span>
+    </Link>
   );
 }
 
@@ -172,19 +156,6 @@ function PainelShell({ children }) {
 
   useEffect(() => {
     let active = true;
-    if (
-      typeof window !== "undefined" &&
-      process.env.NODE_ENV === "development" &&
-      sessionStorage.getItem(DEV_DASHBOARD_PREVIEW_KEY) === "1"
-    ) {
-      setNome("Pré-visualização (sem login)");
-      setDonoPlataforma(true);
-      setAdminEmpresa(false);
-      setReady(true);
-      return () => {
-        active = false;
-      };
-    }
     (async () => {
       const { ok, usuario } = await fetchMe();
       if (!active) return;
@@ -213,19 +184,19 @@ function PainelShell({ children }) {
 
   useEffect(() => {
     if (!ready) return undefined;
-    if (
-      process.env.NODE_ENV === "development" &&
-      sessionStorage.getItem(DEV_DASHBOARD_PREVIEW_KEY) === "1"
-    ) {
-      return undefined;
-    }
     let active = true;
     async function carregarPlano() {
       const idEmpresa = getEmpresaAtivaId();
       const qs = idEmpresa ? `?id_empresa=${encodeURIComponent(idEmpresa)}` : "";
       const r = await authApiFetchWithToken(`/empresas/plano-atual${qs}`);
       if (!active) return;
-      setPlano(r.ok ? r.json?.plano ?? null : null);
+      const planoApi = r.ok ? r.json?.plano ?? null : null;
+      if (planoApi?.nome) {
+        setPlano(planoApi);
+      } else {
+        const local = loadPlanoSimuladoLocal();
+        setPlano(local ? { nome: local.nome, vigente: true } : null);
+      }
       setPlanoCarregado(true);
     }
     void carregarPlano();
@@ -247,10 +218,7 @@ function PainelShell({ children }) {
   );
 
   const accountNav = useMemo(
-    () => [
-      { href: "/painel/configuracao", label: "Configuração", icon: IconConfiguracao },
-      { href: "/painel/conta", label: "Conta", icon: IconConta },
-    ],
+    () => [{ href: "/painel/conta", label: "Conta", icon: IconConta }],
     [],
   );
 
@@ -259,7 +227,6 @@ function PainelShell({ children }) {
   }
 
   function onLogout() {
-    clearDevDashboardPreview();
     clearToken();
     router.replace("/");
   }
@@ -351,7 +318,7 @@ function PainelShell({ children }) {
                 <p className="hidden px-3 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground md:block">
                   Sua conta
                 </p>
-                <nav className="flex gap-1 md:flex-col" aria-label="Conta e configurações">
+                <nav className="flex gap-1 md:flex-col" aria-label="Conta">
                   {accountNav.map((item) => (
                     <NavLink key={item.href} item={item} active={isActive(item.href)} />
                   ))}

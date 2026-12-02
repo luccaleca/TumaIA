@@ -44,6 +44,15 @@ if (imageProvider === "grok") {
     console.info("[image] Replicate openai/gpt-image-2");
   }
 }
+if (isCloudChatLlm() && env.CHAT_CLOUD_API_KEY) {
+  console.info(
+    `[identidade] visão via chat cloud (${env.CHAT_CLOUD_MODEL || "grok-4.6"}) — mesma chave do chat`,
+  );
+} else if (isCloudChatLlm()) {
+  console.warn(
+    "[identidade] CHAT_CLOUD_API_KEY ausente — análise de marca por fotos vai falhar.",
+  );
+}
 if (env.IMAGE_PIPELINE === "raw") {
   console.info("[image] IMAGE_PIPELINE=raw — prompt de imagem = só pedido do usuário; proposta sem Llama.");
 }

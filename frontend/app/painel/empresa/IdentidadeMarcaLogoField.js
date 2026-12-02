@@ -45,7 +45,7 @@ export default function IdentidadeMarcaLogoField({
     if (!empresaId || !canEdit || busy) return;
     const mime = String(file.type || "").toLowerCase();
     if (!mime.startsWith("image/")) {
-      onMsg?.("Envie uma imagem. PNG com fundo transparente é o ideal.", "err");
+      onMsg?.("Envie uma imagem (PNG, JPG ou WebP).", "err");
       return;
     }
     setBusyUpload(true);
@@ -114,7 +114,7 @@ export default function IdentidadeMarcaLogoField({
             <input
               ref={inputRef}
               type="file"
-              accept="image/png,image/webp"
+              accept="image/png,image/jpeg,image/jpg,image/webp"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];

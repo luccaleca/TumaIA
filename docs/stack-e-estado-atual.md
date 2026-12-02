@@ -16,6 +16,7 @@ Documento de referência para humanos e IAs: **o que existe no código hoje** (m
 | Chat IA | **Node** · regras + estados + **agente cloud** | `CHAT_LLM_PROVIDER=cloud` (padrão) |
 | LLM chat | Agente cloud · modelo em `CHAT_CLOUD_MODEL` | `CHAT_CLOUD_API_KEY` + `CHAT_CLOUD_MODEL` |
 | LLM local (legado / opcional) | **Ollama** · `qwen2.5:3b` | Só se `CHAT_LLM_PROVIDER=ollama` |
+| Visão identidade (Marca) | **Mesmo chat cloud** (`CHAT_CLOUD_MODEL`) | `CHAT_CLOUD_API_KEY` — sem `XAI_API_KEY` extra |
 | LLM nuvem (opcional) | OpenRouter | Via env no worker Python |
 | Texto estruturado (Node) | Ollama / Replicate / OpenAI | Proposta de post, legenda (`TEXT_PROVIDER`) |
 | Imagem | **OpenAI gpt-image-2** ou **Replicate** (mesmo modelo) | `IMAGE_PROVIDER`; billing com flag explícita |

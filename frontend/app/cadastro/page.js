@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import {
   authApiFetch,
   formatAuthError,
@@ -10,10 +10,13 @@ import {
   normalizeEmailClient,
   normalizeSenhaClient,
 } from "../../lib/auth";
+import { normalizePlanoId } from "../../lib/planosCatalog";
 import AuthLayout, { AuthField, AuthMessage, AuthSubmitButton } from "../components/AuthLayout";
 
-export default function CadastroPage() {
+function CadastroForm() {
   const router = useRouter();
+  const params = useSearchParams();
+  const planoId = normalizePlanoId(params.get("plano"));
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [telefone, setTelefone] = useState("");
@@ -26,12 +29,13 @@ export default function CadastroPage() {
   useEffect(() => {
     let active = true;
     hasValidSession().then((isLogged) => {
-      if (active && isLogged) router.replace("/painel");
+      if (!active || !isLogged) return;
+      router.replace(planoId ? `/pagamento?plano=${encodeURIComponent(planoId)}` : "/painel");
     });
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, planoId]);
 
   async function onSubmit(event) {
     event.preventDefault();
@@ -86,7 +90,9 @@ export default function CadastroPage() {
         return;
       }
       const emailCad = result.json?.email || body.email;
-      router.push(`/login?cadastro=ok&email=${encodeURIComponent(emailCad)}`);
+      const qs = new URLSearchParams({ cadastro: "ok", email: emailCad });
+      if (planoId) qs.set("plano", planoId);
+      router.push(`/login?${qs.toString()}`);
     } catch (err) {
       setMsg(err instanceof Error ? err.message : String(err));
       setMsgKind("err");
@@ -100,7 +106,7 @@ export default function CadastroPage() {
       variant="cadastro"
       title="Criar conta"
       subtitle="Preencha seus dados para começar a usar o TumaIA."
-      switchHref="/login"
+      switchHref={planoId ? `/login?plano=${encodeURIComponent(planoId)}` : "/login"}
       switchLabel="Entrar"
       switchAriaLabel="Ir para login"
     >
@@ -155,10 +161,27 @@ export default function CadastroPage() {
 
       <p className="auth-mobile-switch mt-5 text-center text-sm text-slate-600 md:hidden">
         Já tem conta?{" "}
-        <Link className="auth-link-accent" href="/login">
+        <Link
+          className="auth-link-accent"
+          href={planoId ? `/login?plano=${encodeURIComponent(planoId)}` : "/login"}
+        >
           Entrar
         </Link>
       </p>
     </AuthLayout>
+  );
+}
+
+export default function CadastroPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="auth-page auth-page--loading">
+          <p className="text-sm">Carregando…</p>
+        </main>
+      }
+    >
+      <CadastroForm />
+    </Suspense>
   );
 }
