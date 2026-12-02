@@ -83,6 +83,17 @@ export default function EmpresaPage() {
     return () => window.removeEventListener(EMPRESA_ATIVA_CHANGE_EVENT, syncAtiva);
   }, []);
 
+  useEffect(() => {
+    try {
+      const tab = String(new URLSearchParams(window.location.search).get("tab") || "").toLowerCase();
+      if (tab === "marca" || tab === "equipe" || tab === "visao") {
+        setEmpresaTab(/** @type {'visao' | 'marca' | 'equipe'} */ (tab));
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   const hasEmpresa = useMemo(() => Boolean(empresaId), [empresaId]);
 
   const canEditEmpresa = useMemo(() => {

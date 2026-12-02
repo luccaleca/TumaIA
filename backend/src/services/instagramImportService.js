@@ -73,7 +73,12 @@ export function resolveInstagramGraphCredentials(opts = {}) {
   const envIg = String(env.INSTAGRAM_BUSINESS_ACCOUNT_ID || "").trim();
   const envUser = normalizeInstagramUsername(env.INSTAGRAM_CONNECTED_USERNAME || "");
   if (envToken && envIg) {
-    console.info(`[instagram] credencial=env ig_user_id=${envIg}`);
+    // Token da plataforma: /media só se INSTAGRAM_CONNECTED_USERNAME bater com o @ pedido.
+    // O @ do cadastro da empresa NÃO autoriza /media desse token.
+    console.info(
+      `[instagram] credencial=env ig_user_id=${envIg}` +
+        (envUser ? ` username=@${envUser}` : " (sem INSTAGRAM_CONNECTED_USERNAME — sem /media)"),
+    );
     return {
       accessToken: envToken,
       igUserId: envIg,
@@ -313,7 +318,8 @@ function runProcess(cmd, args, timeoutMs) {
 }
 
 /**
- * Só /media da conta conectada quando o @ pedido é exatamente o dela.
+ * Só /media da conta dona do token — quando o @ pedido é exatamente o dela.
+ * Nunca use o @ do formulário da empresa se o token for outro (ex.: .env da app).
  * @param {string} username
  * @param {{ fetchImpl?: typeof fetch }} [opts]
  * @returns {Promise<{ username: string, posts: Array<{ buffer: Buffer, caption: string, filename: string }> } | null>}
@@ -321,9 +327,8 @@ function runProcess(cmd, args, timeoutMs) {
 export async function fetchInstagramOwnMediaIfExactMatch(username, opts = {}) {
   const requested = normalizeInstagramUsername(username);
   const creds = resolveInstagramGraphCredentials(opts);
-  const connected = normalizeInstagramUsername(
-    opts.connectedUsername ?? creds.connectedUsername ?? "",
-  );
+  // Só o username amarrado às credenciais resolvidas (empresa OAuth ou INSTAGRAM_CONNECTED_USERNAME).
+  const connected = normalizeInstagramUsername(creds.connectedUsername || "");
   if (!requested || !connected || requested !== connected) return null;
 
   const token = creds.accessToken;
@@ -442,8 +447,10 @@ export async function fetchInstagramViaGraphApi(username, opts = {}) {
 }
 
 /**
- * Resolve posts: Business Discovery → (opcional /media se @ = conectada) →
+ * Resolve posts do @ pedido (fonte da verdade):
+ * Business Discovery → /media só se @ = dono do token →
  * [cache se INSTAGRAM_PREFER_CACHE] → instaloader → cache.
+ * Nunca devolve o feed da conta da app no lugar do @ pesquisado.
  * @param {string} username
  * @param {{
  *   fetchImpl?: typeof fetch,
@@ -510,6 +517,7 @@ export async function resolveInstagramPostsForUsername(username, opts = {}) {
       /* cai para próximo */
     }
 
+    // /media só se o @ pedido for o dono do token Graph (nunca o feed da app por coincidência de texto).
     if (!rawPosts.length) {
       const own = await fetchInstagramOwnMediaIfExactMatch(requested, graphOpts);
       if (own?.posts?.length && own.username === requested) {

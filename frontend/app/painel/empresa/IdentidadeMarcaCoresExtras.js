@@ -17,12 +17,14 @@ const COR_PICKER_VAZIO = "#94A3B8";
 export default function IdentidadeMarcaCoresExtras({ cores, canEdit, onChange }) {
   const list = Array.isArray(cores) ? cores.filter((c) => normalizeHexColor(c)) : [];
 
+  const maxExtras = Math.min(3, CORES_ADICIONAIS_MAX);
+
   function updateAt(index, hex) {
     const next = [...list];
     const norm = normalizeHexColor(hex);
     if (!norm) return;
     next[index] = norm;
-    onChange(next.slice(0, CORES_ADICIONAIS_MAX));
+    onChange(next.slice(0, maxExtras));
   }
 
   function removeAt(index) {
@@ -31,18 +33,20 @@ export default function IdentidadeMarcaCoresExtras({ cores, canEdit, onChange })
 
   function addColor(hex) {
     const norm = normalizeHexColor(hex);
-    if (!norm || list.includes(norm) || list.length >= CORES_ADICIONAIS_MAX) return;
+    if (!norm || list.includes(norm) || list.length >= maxExtras) return;
     onChange([...list, norm]);
   }
 
   return (
     <div>
-      <p className="mb-2 text-xs font-medium text-muted-foreground">Outras cores da marca</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {list.map((hex, i) => (
-          <div key={`${hex}-${i}`} className="flex items-center gap-1 rounded-lg border border-border bg-surface-elevated/80 px-1.5 py-1">
+      <p className="mb-2 text-xs font-medium text-muted-foreground">
+        Cores extras (até {maxExtras})
+      </p>
+      <div className="space-y-2">
+        {list.slice(0, maxExtras).map((hex, i) => (
+          <div key={`${hex}-${i}`} className="flex items-center gap-3">
             <label
-              className="relative h-9 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full ring-1 ring-black/10 dark:ring-white/15"
+              className="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-full shadow-sm ring-1 ring-black/10 dark:ring-white/15"
               style={{ backgroundColor: hex }}
             >
               <input
@@ -51,13 +55,22 @@ export default function IdentidadeMarcaCoresExtras({ cores, canEdit, onChange })
                 disabled={!canEdit}
                 onChange={(e) => updateAt(i, e.target.value)}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                aria-label={`Cor ${i + 3}`}
+                aria-label={`Cor extra ${i + 1}`}
               />
             </label>
+            <input
+              type="text"
+              value={hex}
+              disabled={!canEdit}
+              onChange={(e) => updateAt(i, e.target.value)}
+              placeholder="#RRGGBB"
+              className={`${INPUT_CLASS} flex-1 font-mono`}
+              aria-label={`Hex cor extra ${i + 1}`}
+            />
             {canEdit ? (
               <button
                 type="button"
-                className="px-1 text-xs text-muted-foreground hover:text-foreground"
+                className="px-2 text-sm text-muted-foreground hover:text-foreground"
                 onClick={() => removeAt(i)}
                 aria-label="Remover cor"
               >
@@ -66,41 +79,41 @@ export default function IdentidadeMarcaCoresExtras({ cores, canEdit, onChange })
             ) : null}
           </div>
         ))}
-        {canEdit && list.length < CORES_ADICIONAIS_MAX ? (
-          <label
-            className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-dashed border-border text-lg text-muted-foreground"
-            style={{ backgroundColor: COR_PICKER_VAZIO }}
-            title="Adicionar cor"
-          >
-            +
+        {canEdit && list.length < maxExtras ? (
+          <div className="flex items-center gap-3">
+            <label
+              className="relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-dashed border-border text-lg text-muted-foreground"
+              style={{ backgroundColor: COR_PICKER_VAZIO }}
+              title="Adicionar cor"
+            >
+              +
+              <input
+                type="color"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                defaultValue={COR_PICKER_VAZIO}
+                onChange={(e) => addColor(e.target.value)}
+                aria-label="Adicionar cor"
+              />
+            </label>
             <input
-              type="color"
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              defaultValue={COR_PICKER_VAZIO}
-              onChange={(e) => addColor(e.target.value)}
-              aria-label="Adicionar cor"
+              type="text"
+              placeholder="#RRGGBB"
+              className={`${INPUT_CLASS} flex-1 font-mono`}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                addColor(e.currentTarget.value);
+                e.currentTarget.value = "";
+              }}
+              onBlur={(e) => {
+                if (!e.target.value.trim()) return;
+                addColor(e.target.value);
+                e.target.value = "";
+              }}
             />
-          </label>
+          </div>
         ) : null}
       </div>
-      {canEdit && list.length < CORES_ADICIONAIS_MAX ? (
-        <input
-          type="text"
-          placeholder="#RRGGBB"
-          className={`${INPUT_CLASS} mt-2 max-w-[10rem] font-mono text-xs`}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            addColor(e.currentTarget.value);
-            e.currentTarget.value = "";
-          }}
-          onBlur={(e) => {
-            if (!e.target.value.trim()) return;
-            addColor(e.target.value);
-            e.target.value = "";
-          }}
-        />
-      ) : null}
     </div>
   );
 }

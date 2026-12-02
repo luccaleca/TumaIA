@@ -137,9 +137,13 @@ describe("contrato — follow-up herda state.produto", () => {
 describe("contrato — meta de fluxo não vira produto", () => {
   it("isCreationFlowMetaUtterance reconhece fechamento sem mercadoria", () => {
     assert.equal(isCreationFlowMetaUtterance("ok pode montar o resumo"), true);
+    assert.equal(isCreationFlowMetaUtterance("mande o resumo"), true);
+    assert.equal(isCreationFlowMetaUtterance("manda o resumo"), true);
+    assert.equal(isCreationFlowMetaUtterance("me manda o resumo"), true);
     assert.equal(isCreationFlowMetaUtterance("beleza, confirma"), true);
     assert.equal(isCreationFlowMetaUtterance("faz post do cafe torrado"), false);
     assert.equal(looksLikeProductCandidate("ok resumo"), false);
+    assert.equal(looksLikeProductCandidate("mande resumo"), false);
     assert.equal(looksLikeProductCandidate("disso"), false);
   });
 
@@ -156,6 +160,20 @@ describe("contrato — meta de fluxo não vira produto", () => {
     );
     assert.match(String(state.produto), /cafe|café/i);
     assert.ok(!/ok|resumo/i.test(String(state.produto)));
+  });
+
+  it("merge preserva produto após «mande o resumo» (não vira «mande resumo»)", () => {
+    let state = emptyCreationState();
+    state = mergeCreationState(
+      state,
+      parseCreationTurn("pizza doce de prestigio"),
+      "pizza doce de prestigio",
+    );
+    assert.match(String(state.produto), /pizza|prestigio/i);
+
+    state = mergeCreationState(state, parseCreationTurn("mande o resumo"), "mande o resumo");
+    assert.match(String(state.produto), /pizza|prestigio/i);
+    assert.ok(!/mande|resumo/i.test(String(state.produto)));
   });
 });
 

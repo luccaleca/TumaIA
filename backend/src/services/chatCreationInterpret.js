@@ -436,7 +436,7 @@ export function stripCreationNoiseForProductSearch(raw) {
   s = s.replace(/\b(?:r\$\s*)?\d+(?:[.,]\d{1,2})?\b/g, " ");
   s = s.replace(/\b\d+\s*g\s+de\s+\w+/gi, " ");
   s = s.replace(
-    /\b(monta|montar|cria|criar|gera|gerar|preciso|precisa|quero|faz|fazer|faca|deixa|deixe|coloca|troca|muda|agora|foto|fotos|arte|post|banner|valor|preco|precos|promocao|promocoes|promo|campanha|oferta|desconto|estilo|estetica|visual|fundo|background|algo|uma|umas|uns|um|evidencia|destaque|grandes?|maior|aparentes?|tematica|tematicas|tema|cima|produto|produtos|sabor|sabores|lancamento|lancar|divulgar|divulgacao|anunciar|anuncio|versao|realista|premium|clean|inverno|verao|praia|academia|festa|junina|gym|treino|fitness|frente|me)\b/gi,
+    /\b(monta|montar|cria|criar|gera|gerar|preciso|precisa|quero|faz|fazer|faca|deixa|deixe|coloca|troca|muda|agora|foto|fotos|arte|post|banner|valor|preco|precos|promocao|promocoes|promo|campanha|oferta|desconto|estilo|estetica|visual|fundo|background|algo|uma|umas|uns|um|evidencia|destaque|grandes?|maior|aparentes?|tematica|tematicas|tema|cima|produto|produtos|sabor|sabores|lancamento|lancar|divulgar|divulgacao|anunciar|anuncio|versao|realista|premium|clean|inverno|verao|praia|academia|festa|junina|gym|treino|fitness|frente|me|manda|mande|envie|envia|mostra|mostrar|resumo|painel)\b/gi,
     " ",
   );
 
@@ -481,6 +481,11 @@ const FLOW_META_TOKENS = new Set([
   "vamos",
   "pode",
   "manda",
+  "mande",
+  "envie",
+  "envia",
+  "mostra",
+  "mostrar",
   "vai",
   "isso",
   "sim",
@@ -536,8 +541,9 @@ export function isCreationFlowMetaUtterance(raw) {
 
   const hasProceed =
     /^(ok|okay|beleza|blz|fechou|sim|isso|valeu|pronto)\b/.test(n) ||
-    /\b(pode|vamos|manda|vai)\s+(montar|gerar|criar|seguir|continuar|fechar|fazer)\b/.test(n) ||
-    /\b(montar|gera[r]?|cria[r]?)\s+(o\s+)?(resumo|painel|arte|post)\b/.test(n) ||
+    /\b(pode|vamos|manda|mande|vai)\s+(montar|gerar|criar|seguir|continuar|fechar|fazer)\b/.test(n) ||
+    /\b(manda|mande|envie|envia|mostra|mostrar)\s+(o\s+)?(resumo|painel)\b/.test(n) ||
+    /\b(montar|monta|gera[r]?|cria[r]?)\s+(o\s+)?(resumo|painel|arte|post)\b/.test(n) ||
     /\bconfirma(r|do|da)?\b/.test(n);
 
   if (!hasProceed) return false;

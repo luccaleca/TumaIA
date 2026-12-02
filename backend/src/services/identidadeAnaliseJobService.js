@@ -162,6 +162,7 @@ function cloneItems(items) {
 function normalizeProgress(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   const items = cloneItems(src.items);
+  const pctRaw = Number(src.pct);
   return {
     fotoTotal: Math.max(0, Number(src.fotoTotal) || items.length || 0),
     fotoConcluidas: Math.max(0, Number(src.fotoConcluidas) || 0),
@@ -169,8 +170,39 @@ function normalizeProgress(raw) {
     fase: src.fase === "site" ? "site" : src.fase === "foto" ? "foto" : "foto",
     incluiSite: src.incluiSite === true,
     etapa: String(src.etapa ?? "").trim() || null,
+    pct: Number.isFinite(pctRaw) ? Math.min(99, Math.max(0, Math.round(pctRaw))) : null,
     items,
   };
+}
+
+/**
+ * % estimado a partir da fase do lote (evita barra presa em ~19%).
+ * @param {string} fase
+ * @param {Record<string, unknown> | undefined} detalhe
+ * @param {{ fotoTotal?: number, fotoConcluidas?: number }} progress
+ */
+function pctFromAnaliseFase(fase, detalhe, progress) {
+  const f = String(fase || "").trim();
+  const total = Math.max(1, Number(progress?.fotoTotal) || 1);
+  const lotes = Math.max(1, Number(detalhe?.lotes) || 1);
+  const lote = Math.min(lotes, Math.max(1, Number(detalhe?.lote) || 1));
+  if (f === "extraindo_cores") return 12;
+  if (f === "preparando_imagens") return 20;
+  if (f === "lendo_imagens") {
+    // Durante o call de visão do lote N: 25% → 82%
+    const base = 25;
+    const span = 57;
+    const doneFrac = (lote - 1) / lotes;
+    const inLote = 0.45;
+    return Math.round(base + span * (doneFrac + inLote / lotes));
+  }
+  if (f === "lote_ok") {
+    return Math.round(25 + 57 * (lote / lotes));
+  }
+  if (f === "identificando_layouts" || f === "entendendo_estilo") return 90;
+  if (f === "pronto") return 96;
+  const concluidas = Math.max(0, Number(progress?.fotoConcluidas) || 0);
+  return Math.min(85, Math.round(8 + (concluidas / total) * 75));
 }
 
 export function serializeIdentidadeAnaliseJobRow(row) {
@@ -395,23 +427,38 @@ async function processIdentidadeAnaliseJob(supabase, row) {
       currentRow = await updateJobRow(supabase, idJob, { progresso_json: progress });
       try {
         const buffers = await loadAnaliseBuffers(supabase, currentRow.id_empresa, progress.items, fonte);
+        const onLoteProgress = async (fase, detalhe) => {
+          const d = detalhe && typeof detalhe === "object" ? detalhe : {};
+          progress.etapa = String(fase || "");
+          const lotes = Math.max(1, Number(d.lotes) || 1);
+          const lote = Math.min(lotes, Math.max(1, Number(d.lote) || 1));
+          if (d.lotes) {
+            progress.fotoConcluidas = Math.min(
+              progress.fotoTotal,
+              Math.round(((lote - (fase === "lote_ok" ? 0 : 1)) / lotes) * progress.fotoTotal),
+            );
+            progress.fotoAtual = Math.min(
+              progress.fotoTotal,
+              Math.max(1, Math.round((lote / lotes) * progress.fotoTotal)),
+            );
+          }
+          const pctHint = Number(d.pct);
+          progress.pct = Number.isFinite(pctHint)
+            ? Math.min(99, Math.max(0, Math.round(pctHint)))
+            : pctFromAnaliseFase(fase, d, progress);
+          await updateJobRow(supabase, idJob, { progresso_json: progress });
+        };
         const loteOpts =
           fonte === "midia"
             ? {
                 midia_ids: progress.items.map((item) => item.id_midia).filter(Boolean),
                 legenda_post: legendaPost,
-                onProgress: async (fase) => {
-                  progress.etapa = String(fase || "");
-                  await updateJobRow(supabase, idJob, { progresso_json: progress });
-                },
+                onProgress: onLoteProgress,
               }
             : {
                 images: buffers,
                 legenda_post: legendaPost,
-                onProgress: async (fase) => {
-                  progress.etapa = String(fase || "");
-                  await updateJobRow(supabase, idJob, { progresso_json: progress });
-                },
+                onProgress: onLoteProgress,
               };
         const out = await analisarIdentidadeMarcaLote(
           supabase,
@@ -428,6 +475,7 @@ async function processIdentidadeAnaliseJob(supabase, row) {
         progress.fotoConcluidas = okCount;
         progress.fotoAtual = progress.fotoTotal;
         progress.etapa = "pronto";
+        progress.pct = 96;
         for (let i = 0; i < progress.items.length; i++) {
           progress.items[i] = { ...progress.items[i], status: "done", error: null };
         }

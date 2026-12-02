@@ -9,7 +9,7 @@ const MODOS = [
 ];
 
 /**
- * Três artes 1:1 (HTML/CSS) aplicando paleta, fonte, logo e preço.
+ * Artes 1:1 (HTML/CSS) aplicando paleta, fonte, logo e preço.
  * @param {{
  *   dados: Record<string, unknown>,
  *   logoUrl?: string,
@@ -20,6 +20,7 @@ const MODOS = [
  *   onPrecoChange?: (v: string) => void,
  *   modoFrase?: string,
  *   wide?: boolean,
+ *   variant?: 'full' | 'mini',
  * }} props
  */
 export default function IdentidadeMarcaPreview({
@@ -32,6 +33,7 @@ export default function IdentidadeMarcaPreview({
   onPrecoChange,
   modoFrase = "",
   wide = false,
+  variant = "full",
 }) {
   const palette = paletteFromDados(dados);
   const primaria = palette[0] || "#1E3A5F";
@@ -70,6 +72,42 @@ export default function IdentidadeMarcaPreview({
         )}
       </div>
     );
+  }
+
+  const promoCard = (
+    <div className="relative aspect-square overflow-hidden rounded-xl shadow-sm">
+      <div
+        className="absolute inset-0"
+        style={{
+          background: `linear-gradient(160deg, ${primaria}ee 0%, ${primaria}99 45%, ${secundaria} 100%)`,
+        }}
+      />
+      <div className="absolute inset-0 flex flex-col justify-end p-3 pb-10">
+        <p
+          className="text-[10px] font-semibold uppercase tracking-wider text-white/80"
+          style={{ fontFamily: `"${font}", system-ui, sans-serif` }}
+        >
+          Promoção
+        </p>
+        <p
+          className="mt-1 text-sm font-bold leading-snug text-white sm:text-base"
+          style={{ fontFamily: `"${font}", system-ui, sans-serif` }}
+        >
+          {frase}
+        </p>
+        <span
+          className="mt-2 inline-flex w-fit rounded-md px-2 py-1 text-xs font-bold text-white shadow sm:text-sm"
+          style={{ backgroundColor: accent, fontFamily: `"${font}", system-ui, sans-serif` }}
+        >
+          {precoFmt}
+        </span>
+      </div>
+      <LogoBadge />
+    </div>
+  );
+
+  if (variant === "mini") {
+    return promoCard;
   }
 
   const shell = wide
@@ -115,36 +153,7 @@ export default function IdentidadeMarcaPreview({
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        {/* Promoção */}
-        <div className="relative aspect-square overflow-hidden rounded-xl shadow-sm">
-          <div
-            className="absolute inset-0"
-            style={{
-              background: `linear-gradient(160deg, ${primaria}ee 0%, ${primaria}99 45%, ${secundaria} 100%)`,
-            }}
-          />
-          <div className="absolute inset-0 flex flex-col justify-end p-3 pb-10">
-            <p
-              className="text-[10px] font-semibold uppercase tracking-wider text-white/80"
-              style={{ fontFamily: `"${font}", system-ui, sans-serif` }}
-            >
-              Promoção
-            </p>
-            <p
-              className="mt-1 text-base font-bold leading-snug text-white"
-              style={{ fontFamily: `"${font}", system-ui, sans-serif` }}
-            >
-              {frase}
-            </p>
-            <span
-              className="mt-2 inline-flex w-fit rounded-md px-2 py-1 text-sm font-bold text-white shadow"
-              style={{ backgroundColor: accent, fontFamily: `"${font}", system-ui, sans-serif` }}
-            >
-              {precoFmt}
-            </span>
-          </div>
-          <LogoBadge />
-        </div>
+        {promoCard}
 
         {/* Produto */}
         <div className="relative aspect-square overflow-hidden rounded-xl shadow-sm">

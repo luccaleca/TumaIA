@@ -10,6 +10,8 @@ import { useEffect, useRef, useState } from "react";
  *   fotoAtual: number,
  *   fase: AnaliseFase,
  *   incluiSite: boolean,
+ *   etapa?: string | null,
+ *   pct?: number | null,
  * }} AnaliseProgresso
  */
 
@@ -20,7 +22,26 @@ function clamp(n, min, max) {
 }
 
 /**
- * Faixa de % coerente com o passo real, com folga para animação entre marcos.
+ * @param {string | null | undefined} etapa
+ * @param {AnaliseProgresso | null | undefined} progress
+ */
+function rotuloEtapa(etapa, progress) {
+  const e = String(etapa || "").trim();
+  const total = Math.max(1, Number(progress?.fotoTotal) || 1);
+  const atual = clamp(Number(progress?.fotoAtual) || 1, 1, total);
+  if (e === "extraindo_cores") return "Extraindo cores…";
+  if (e === "preparando_imagens") return `Preparando imagens (${atual}/${total})…`;
+  if (e === "lendo_imagens") return `Lendo as imagens com a IA (${atual}/${total})…`;
+  if (e === "lote_ok") return `Lote concluído (${atual}/${total})…`;
+  if (e === "identificando_layouts" || e === "entendendo_estilo") return "Entendendo o estilo…";
+  if (e === "pronto") return "Finalizando…";
+  if (progress?.fase === "site") return "Lendo o site da empresa…";
+  if (progress?.fase === "upload") return `Enviando foto ${atual} de ${total}…`;
+  return `Analisando (${atual}/${total})…`;
+}
+
+/**
+ * Faixa de % coerente com o passo real (inclui pct do job).
  * @param {AnaliseProgresso | null | undefined} progress
  * @param {boolean} finishing
  */
@@ -29,8 +50,16 @@ function calcularFaixa(progress, finishing) {
     return { piso: 94, teto: 100, rotulo: "Finalizando…" };
   }
 
+  const pctHint = Number(progress?.pct);
+  if (Number.isFinite(pctHint) && pctHint > 0) {
+    const piso = clamp(pctHint - 2, 4, 94);
+    // Folga para a barra andar durante o call longo da IA
+    const teto = clamp(pctHint + 12, piso + 4, 96);
+    return { piso, teto, rotulo: rotuloEtapa(progress?.etapa, progress) };
+  }
+
   if (!progress?.fotoTotal) {
-    return { piso: 6, teto: 14, rotulo: "Iniciando análise…" };
+    return { piso: 6, teto: 18, rotulo: "Iniciando análise…" };
   }
 
   const { fotoTotal, fotoConcluidas, fotoAtual, fase, incluiSite } = progress;
@@ -47,22 +76,14 @@ function calcularFaixa(progress, finishing) {
   }
 
   const passoIdx = clamp(fotoAtual, 1, fotoTotal);
-  const piso = (concluidos / passosTotais) * PCT_TRABALHO + 2;
-  const avancoNoPasso = fase === "upload" ? 0.35 : 0.88;
-  const teto = ((concluidos + avancoNoPasso) / passosTotais) * PCT_TRABALHO;
-
-  if (fase === "upload") {
-    return {
-      piso,
-      teto: Math.min(teto, piso + 8),
-      rotulo: `Enviando foto ${passoIdx} de ${fotoTotal}…`,
-    };
-  }
+  const piso = (concluidos / passosTotais) * PCT_TRABALHO + 4;
+  const avancoNoPasso = fase === "upload" ? 0.35 : 0.7;
+  const teto = ((concluidos + avancoNoPasso) / passosTotais) * PCT_TRABALHO + 4;
 
   return {
-    piso,
-    teto: Math.max(teto, piso + 4),
-    rotulo: `Analisando foto ${passoIdx} de ${fotoTotal}…`,
+    piso: clamp(piso, 4, 90),
+    teto: clamp(Math.max(teto, piso + 8), piso + 4, 96),
+    rotulo: rotuloEtapa(progress?.etapa, progress) || `Analisando foto ${passoIdx} de ${fotoTotal}…`,
   };
 }
 
@@ -84,7 +105,7 @@ export default function IdentidadeMarcaAnaliseProgress({
   resetKey = null,
 }) {
   const [displayPct, setDisplayPct] = useState(8);
-  const faixaRef = useRef({ piso: 8, teto: 14 });
+  const faixaRef = useRef({ piso: 8, teto: 18 });
 
   useEffect(() => {
     faixaRef.current = calcularFaixa(progress, finishing);
@@ -108,10 +129,13 @@ export default function IdentidadeMarcaAnaliseProgress({
           if (atual >= 99.5) return 100;
           return atual + Math.max(0.8, (100 - atual) * 0.22);
         }
-        if (atual < piso) return Math.min(piso, atual + 1.2);
-        if (atual >= teto - 0.4) return atual;
+        if (atual < piso) return Math.min(piso, atual + 1.6);
+        if (atual >= teto - 0.35) {
+          // Creep lento até o teto (não trava em 19% enquanto a IA pensa)
+          return Math.min(teto, atual + 0.04);
+        }
         const falta = teto - atual;
-        return atual + Math.max(0.25, falta * 0.07);
+        return atual + Math.max(0.18, falta * 0.06);
       });
       frame = window.requestAnimationFrame(tick);
     };

@@ -423,6 +423,47 @@ describe("Instagram Business Discovery (sem /me/media)", () => {
       },
     );
   });
+
+  it("não chama /media quando o @ pesquisado ≠ dono do token (mesmo com @ no cadastro)", async () => {
+    /** @type {string[]} */
+    const urls = [];
+    const fetchImpl = async (url) => {
+      const s = String(url);
+      urls.push(s);
+      if (isInstagramMeMediaUrl(s)) {
+        throw new Error("não deve puxar o feed da conta do token no lugar do @ pesquisado");
+      }
+      return { ok: false, json: async () => ({ error: { message: "sem discovery" } }) };
+    };
+
+    // Token da app (@conta_oficial_tuma). Pesquisa @pizzariacamaleao → nunca /media.
+    const own = await fetchInstagramOwnMediaIfExactMatch("pizzariacamaleao", {
+      accessToken: "token-da-app",
+      igUserId: "ig-da-app",
+      connectedUsername: "conta_oficial_tuma",
+      fetchImpl,
+    });
+    assert.equal(own, null);
+    assert.equal(urls.filter((u) => isInstagramMeMediaUrl(u)).length, 0);
+
+    const prevPython = process.env.PYTHON;
+    process.env.PYTHON = path.join(os.tmpdir(), "python-nao-existe-ig-own");
+    try {
+      const resolved = await resolveInstagramPostsForUsername("pizzariacamaleao", {
+        accessToken: "token-da-app",
+        igUserId: "ig-da-app",
+        connectedUsername: "conta_oficial_tuma",
+        preferCache: false,
+        fetchImpl,
+      });
+      assert.equal(resolved.ok, false);
+      assert.match(String(resolved.error), /@pizzariacamaleao/);
+      assert.equal(urls.filter((u) => isInstagramMeMediaUrl(u)).length, 0);
+    } finally {
+      if (prevPython == null) delete process.env.PYTHON;
+      else process.env.PYTHON = prevPython;
+    }
+  });
 });
 
 describe("import Instagram → temp (sem midia/storage)", () => {

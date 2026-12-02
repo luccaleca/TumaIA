@@ -17,11 +17,13 @@ import { fetchWebsiteText } from "./websiteTextExtract.js";
 
 /** Máximo de fotos por análise de identidade. */
 export const MAX_FOTOS_ANALISE_IDENTIDADE = 12;
-const ANALISE_LOTE_TAMANHO = 5;
-const ANALISE_MAX_LADO_PX = 1024;
+/** Um único call de visão cobre 3–7 fotos (evita 2º lote + consolidação lenta). */
+const ANALISE_LOTE_TAMANHO = 8;
+/** Lado menor = payload menor e LLM mais rápido. */
+const ANALISE_MAX_LADO_PX = 768;
 
 /**
- * Redimensiona para o modelo (lado maior ≤ 1024, JPEG).
+ * Redimensiona para o modelo (lado maior ≤ 768, JPEG leve).
  * @param {Buffer} imageBuffer
  * @returns {Promise<{ buffer: Buffer, mime: string }>}
  */
@@ -35,7 +37,7 @@ async function compressImageForAnalise(imageBuffer) {
         fit: "inside",
         withoutEnlargement: true,
       })
-      .jpeg({ quality: 85, mozjpeg: true })
+      .jpeg({ quality: 72, mozjpeg: true })
       .toBuffer();
     return { buffer: out, mime: "image/jpeg" };
   } catch {
@@ -450,11 +452,18 @@ export async function analisarIdentidadeMarcaLote(supabase, idEmpresa, opts, emp
   }
 
   const legendaPost = String(opts.legenda_post ?? "").trim();
-  await opts.onProgress?.("extraindo_cores");
+  await opts.onProgress?.("extraindo_cores", { pct: 12 });
 
   const loaded = [];
+  const totalEntrada = midiaIds.length || inlineImages.length;
   if (midiaIds.length) {
-    for (const id of midiaIds) {
+    for (let i = 0; i < midiaIds.length; i++) {
+      const id = midiaIds[i];
+      await opts.onProgress?.("preparando_imagens", {
+        pct: 14 + Math.round((i / Math.max(1, totalEntrada)) * 8),
+        foto: i + 1,
+        total: totalEntrada,
+      });
       const item = await loadMidiaImageForAnalise(supabase, idEmpresa, id);
       // Recomprime data URL se veio do acervo sem compressão.
       if (item.imageDataUrl?.startsWith("data:")) {
@@ -470,7 +479,13 @@ export async function analisarIdentidadeMarcaLote(supabase, idEmpresa, opts, emp
       loaded.push(item);
     }
   } else {
-    for (const img of inlineImages) {
+    for (let i = 0; i < inlineImages.length; i++) {
+      const img = inlineImages[i];
+      await opts.onProgress?.("preparando_imagens", {
+        pct: 14 + Math.round((i / Math.max(1, totalEntrada)) * 8),
+        foto: i + 1,
+        total: totalEntrada,
+      });
       loaded.push(
         await prepareAnaliseImageFromBuffer(img.buffer, {
           mime_type: img.mime_type,
@@ -482,7 +497,7 @@ export async function analisarIdentidadeMarcaLote(supabase, idEmpresa, opts, emp
     }
   }
 
-  await opts.onProgress?.("lendo_imagens", { total: loaded.length });
+  await opts.onProgress?.("preparando_imagens", { pct: 22, total: loaded.length });
 
   const paletteMerge = {
     primary: loaded.map((l) => l.paletteFromPixels?.primary).find(Boolean) || null,
@@ -529,6 +544,7 @@ export async function analisarIdentidadeMarcaLote(supabase, idEmpresa, opts, emp
         lote: bi + 1,
         lotes: batches.length,
         no_lote: batch.length,
+        pct: Math.round(25 + (57 * bi) / Math.max(1, batches.length)),
       });
       const prompt = buildAnalisePrompt({
         ...basePromptInput,
@@ -543,12 +559,19 @@ export async function analisarIdentidadeMarcaLote(supabase, idEmpresa, opts, emp
       });
       parciais.push(out.parsed);
       modelUsed = out.model;
+      await opts.onProgress?.("lote_ok", {
+        total: loaded.length,
+        lote: bi + 1,
+        lotes: batches.length,
+        no_lote: batch.length,
+        pct: Math.round(25 + (57 * (bi + 1)) / Math.max(1, batches.length)),
+      });
     }
 
     if (parciais.length === 1) {
       parsed = parciais[0];
     } else {
-      await opts.onProgress?.("identificando_layouts");
+      await opts.onProgress?.("identificando_layouts", { pct: 88 });
       const consolidatePrompt = [
         "Consolide as análises parciais de identidade de marca num ÚNICO JSON final.",
         "Schema igual ao de análise com imagem (inclui layouts 2-4, kit_visual tipografia/estilo_foto objetos e evidencias).",

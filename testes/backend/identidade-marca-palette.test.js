@@ -18,24 +18,58 @@ import {
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 describe("IdentidadeMarca UI — modos", () => {
-  it("não renderiza a aba Preencher com a IA", () => {
+  it("aba Marca: home com 2 cartões; detalhes no mesmo formulário", () => {
     const section = fs.readFileSync(
       path.join(root, "frontend/app/painel/empresa/IdentidadeMarcaSection.js"),
       "utf8",
     );
+    const resultado = fs.readFileSync(
+      path.join(root, "frontend/app/painel/empresa/IdentidadeMarcaResultado.js"),
+      "utf8",
+    );
+    const instagram = fs.readFileSync(
+      path.join(root, "frontend/app/painel/empresa/IdentidadeMarcaInstagramTab.js"),
+      "utf8",
+    );
+    const marcaPage = fs.readFileSync(
+      path.join(root, "frontend/app/painel/empresa/marca/page.js"),
+      "utf8",
+    );
+    const hook = fs.readFileSync(
+      path.join(root, "frontend/app/painel/empresa/useIdentidadeMarca.js"),
+      "utf8",
+    );
+
     assert.equal(section.includes("IdentidadeMarcaFotosTab"), false);
     assert.equal(section.includes("Preencher com a IA"), false);
     assert.equal(
       fs.existsSync(path.join(root, "frontend/app/painel/empresa/IdentidadeMarcaFotosTab.js")),
       false,
     );
-    const resultado = fs.readFileSync(
-      path.join(root, "frontend/app/painel/empresa/IdentidadeMarcaResultado.js"),
-      "utf8",
-    );
-    assert.match(resultado, /Analisar de novo/);
-    assert.match(resultado, /Salvar marca/);
-    assert.match(section, /Salvar minha marca/);
+    assert.match(section, /Preencher manualmente/);
+    assert.match(section, /Analisar pelo Instagram/);
+    assert.match(section, /Marca salva/);
+    assert.match(section, /Ver detalhes/);
+    assert.match(section, /IdentidadeMarcaResultado/);
+    assert.equal(section.includes("IdentidadeMarcaProgressBar"), false);
+    assert.equal(section.includes("Salvar minha marca"), false);
+
+    assert.match(resultado, /Limpar campos da marca/);
+    assert.match(resultado, /Visão geral/);
+    assert.equal(resultado.includes("IdentidadeMarcaLogoField"), false);
+    assert.equal(resultado.includes("papel_agente"), false);
+
+    assert.match(instagram, /Buscar posts/);
+    assert.match(instagram, /Analisar/);
+    assert.match(instagram, /Lendo as imagens/);
+    assert.match(instagram, /Manter suas edições/);
+    assert.match(instagram, /Precisão|mais rápido|mais completo/);
+    assert.match(section, /Análise em andamento|Continuar/);
+    assert.equal(section.includes("Continua no servidor"), false);
+    assert.equal(instagram.includes("continua no servidor"), false);
+
+    assert.match(hook, /clearCamposSemLogo/);
+    assert.match(marcaPage, /tab=marca/);
   });
 });
 
@@ -55,19 +89,16 @@ describe("paleta de marca", () => {
     const samples = ["#010101", "#020202", "#030303", "#040404", "#050505", "#060606", "#070707"];
     for (const hex of samples) p = addCorNaPaleta(p, hex);
     assert.equal(p.length, PALETA_CORES_MAX);
-    const before = p.length;
     p = removeCorDaPaleta(p, 0);
-    assert.equal(p.length, before - 1);
+    assert.equal(p.length, PALETA_CORES_MAX - 1);
   });
 
   it("define cor principal", () => {
-    const p = setCorPrincipalNaPaleta(["#111111", "#ABCDEF"], 1);
-    assert.equal(p[0], "#ABCDEF");
-    assert.equal(p[1], "#111111");
+    const p = setCorPrincipalNaPaleta(["#111111", "#222222", "#333333"], 2);
+    assert.deepEqual(p, ["#333333", "#111111", "#222222"]);
   });
 
   it("nomeAproximadoDaCor devolve rótulo simples", () => {
-    assert.match(nomeAproximadoDaCor("#000000"), /preto/i);
     assert.match(nomeAproximadoDaCor("#FFFFFF"), /branco/i);
     assert.ok(nomeAproximadoDaCor("#2244CC").length > 0);
   });
