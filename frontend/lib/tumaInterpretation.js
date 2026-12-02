@@ -41,7 +41,11 @@ const EXPLICIT_CREATE_REQUEST =
   /\b(quero|preciso|vamos|bora|gostaria\s+de)\s+(de\s+)?(fazer|criar|montar|gerar|publicar)\s+(um|uma|a|o)?\s*(arte|imagem|foto|fotos|post(agem)?|banner|flyer|pr[eé]via|visual)\b|\b(quero|preciso)\s+(um|uma|minha|meu)\s+(arte|imagem|foto|fotos|post(agem)?|banner|flyer|pr[eé]via|visual)\b|\b(quero|preciso)\s+de\s+(um|uma)\s+(arte|imagem|foto|fotos|post(agem)?|banner|flyer|pr[eé]via|visual)\b|\b(gere|gera|gerar|monta|montar|cria|criar|crie|faz|fa[cç]a)\s+(um|uma|a|o|minha|meu|pra|para)?\s*(arte|imagem|foto|fotos|post(agem)?|banner|flyer|pr[eé]via|visual)\b|\bfazer\s+(um|uma)\s+(arte|imagem|foto|fotos|post(agem)?|banner|flyer)\b|\bme\s+ajuda\s+a\s+(fazer|criar|montar|gerar|publicar)\s+(um|uma)?\s*(arte|imagem|foto|fotos|post(agem)?|banner)?\b|\bcri(e|ar)\s+(um|uma)\s+(arte|imagem|foto|fotos|post(agem)?|visual)\b|\bmont(a|ar)\s+(um|uma|a)\s+(arte|imagem|foto|fotos|post(agem)?|banner)\b|\bgera(r|ç)[aã]o\s+(de\s+)?(imagem|arte|foto|visual)\b|\bgera(r)?\s+(imagem|foto)\b/i;
 
 const INTENT_NOW =
-  /\b(quero|preciso|vamos|bora|gere|gera|gerar|monta|montar|cria|criar|faz|faça|manda|gostaria\s+de)\b/i;
+  /\b(quero|queria|preciso|vamos|bora|gere|gera|gerar|monta|montar|cria|criar|faz|faça|manda|gostaria\s+de|me\s+v[eê])\b/i;
+
+/** Pedido natural: «queria uma foto de promoção…», «me vê uma arte», «me manda um post». */
+const NATURAL_CREATE_REQUEST =
+  /\b(queria|quero|gostaria\s+de|me\s+v[eê]|me\s+manda|me\s+faz|me\s+fa[cç]a|me\s+cria|me\s+gera|faria)\s+(de\s+)?(um|uma|a|o|minha|meu)?\s*(arte|imagem|foto|fotos|post(agem)?|banner|flyer|visual|promo(?:[cç][aã]o)?|oferta)\b/i;
 
 /**
  * Citação / pergunta de processo: o comando aparece no texto, mas o ato de fala não é pedir arte agora.
@@ -108,7 +112,21 @@ const POST_BRIEFING_CORRECTION =
   /^(n[aã]o\s+(est[aá]|t[aá])\s+corret|errado|n[aã]o\s+[eé]\s+isso|n[aã]o\s+era\s+isso|ta\s+errado|est[aá]\s+errado)/i;
 
 const SHORT_CONFIRM =
-  /^(sim|ok|pode|gera|gerar|manda|faz|faça|confirmo|confirmar|confirmado|confirmada|bora|vai)\b/i;
+  /^(sim|ok|okay|pode|gera|gerar|manda|faz|faça|confirmo|confirmar|confirmado|confirmada|confirma|aceito|aceita|bora|vai|isso|fechado|fechou|beleza|perfeito|show)\b/i;
+
+/** Aceite curto («sim», «ok», «pode») — curto demais para a regra de conversa, mas é confirmação. */
+const SHORT_ACCEPT_ONLY =
+  /^(sim|ok|okay|pode|gera|gerar|manda|bora|vai|isso|fechado|fechou|beleza|perfeito|show|aceito|aceita|confirmo|confirma|manda\s+ver|pode\s+(gerar|mandar|seguir|fazer|ir)|isso\s+mesmo|sim\s+pode)[!.,\s]*$/i;
+
+/** «mande o resumo» / «cadê o resumo» — reenviar o briefing, não é produto. */
+const RESEND_BRIEFING =
+  /\b(manda|mande|mandar|envia|envie|enviar|mostra|mostre|mostrar|passa|cad[eê])\s+(me\s+)?(o\s+|a\s+)?(resumo|briefing)\b/i;
+
+function isAcceptTurn(t) {
+  if (!t) return false;
+  if (SHORT_ACCEPT_ONLY.test(t)) return true;
+  return SHORT_CONFIRM.test(t) && !isConversationalMessage(t) && !isMetaOrHypotheticalQuestion(t);
+}
 
 /**
  * @param {string} text
@@ -161,7 +179,7 @@ export function isNonExecutorySpeechAct(text) {
   const q = normalizeIntentText(text);
   if (!q) return false;
 
-  const ownRequestUpFront = /^(quero|preciso|vamos|bora|gere|gera|gerar|monta|cria|crie|faz|faça|me\s+ajuda\s+a)\b/i.test(
+  const ownRequestUpFront = /^(quero|queria|preciso|vamos|bora|gere|gera|gerar|monta|cria|crie|faz|faça|me\s+ajuda\s+a|me\s+v[eê]|me\s+manda)\b/i.test(
     q,
   );
   const quoted = /["“”«»'].{6,}["“”«»']/.test(q);
@@ -208,6 +226,7 @@ export function hasExplicitCreateRequest(text) {
   if (POST_MODEL_CREATE_REQUEST.test(q)) return true;
   if (PROMO_CREATE_REQUEST.test(q)) return true;
   if (EXPLICIT_CREATE_REQUEST.test(q)) return true;
+  if (NATURAL_CREATE_REQUEST.test(q)) return true;
   if (POST_WITH_ACTION.test(q) && /\b(quero|preciso|agora|hoje|bora|vamos|gostaria)\b/i.test(q)) return true;
   return false;
 }
@@ -361,7 +380,7 @@ export function detectImageGenerationIntentFromHistory(history, latestUserText) 
     lastAssistant &&
     typeof lastAssistant.content === "string" &&
     ASSISTANT_IMAGE_OFFER.test(lastAssistant.content) &&
-    confirmTexts.some((t) => SHORT_CONFIRM.test(t) && !isConversationalMessage(t) && !isMetaOrHypotheticalQuestion(t))
+    confirmTexts.some((t) => isAcceptTurn(t))
   ) {
     return true;
   }
@@ -379,16 +398,11 @@ export function detectImageGenerationIntentFromHistory(history, latestUserText) 
     return true;
   }
 
-  if (
-    historySuggestsActiveArtSession(history) &&
-    SHORT_CONFIRM.test(latest) &&
-    !isConversationalMessage(latest) &&
-    !isMetaOrHypotheticalQuestion(latest)
-  ) {
+  if (historySuggestsActiveArtSession(history) && (isAcceptTurn(latest) || RESEND_BRIEFING.test(latest))) {
     return true;
   }
 
   return false;
 }
 
-export { ASSISTANT_IMAGE_OFFER, SHORT_CONFIRM };
+export { ASSISTANT_IMAGE_OFFER, SHORT_CONFIRM, SHORT_ACCEPT_ONLY, RESEND_BRIEFING };

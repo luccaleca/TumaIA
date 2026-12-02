@@ -9,6 +9,8 @@ import {
   db,
   getMembroAtivoEmpresa,
   getOrCreatePastaUploadRaiz,
+  liberarNomePastaInativa,
+  nomePastaSoftDeleted,
   removerPastaComConteudo,
   reparentPastasAcervoOrfas,
   resolvePastaPaiAcervo,
@@ -120,10 +122,18 @@ export function registerPastasRoutes(r) {
         res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
         return;
       }
+      const nomePasta = parsed.data.nome.trim();
+      try {
+        await liberarNomePastaInativa(supabase, idEmpresa.data, idPastaPai, nomePasta);
+      } catch (eLib) {
+        const msg = eLib instanceof Error ? eLib.message : "Erro ao liberar nome de pasta";
+        res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
+        return;
+      }
       const row = {
         id_empresa: idEmpresa.data,
         id_pasta_pai: idPastaPai,
-        nome: parsed.data.nome.trim(),
+        nome: nomePasta,
         ativo: true,
       };
       const { data: created, error: eCreate } = await supabase
@@ -251,6 +261,13 @@ export function registerPastasRoutes(r) {
           res.status(409).json({ error: "Já existe uma pasta com esse nome nesse nível" });
           return;
         }
+        try {
+          await liberarNomePastaInativa(supabase, p.data.idEmpresa, curPai, destNome);
+        } catch (eLib) {
+          const msg = eLib instanceof Error ? eLib.message : "Erro ao liberar nome de pasta";
+          res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
+          return;
+        }
         const { data: atualizada, error: eUp } = await supabase
           .from("pasta")
           .update({
@@ -262,6 +279,11 @@ export function registerPastasRoutes(r) {
           .select("*")
           .single();
         if (eUp) {
+          const msg = String(eUp.message || "");
+          if (/duplicate|unique/i.test(msg)) {
+            res.status(409).json({ error: "Já existe uma pasta com esse nome nesse nível" });
+            return;
+          }
           res.status(500).json({ error: eUp.message });
           return;
         }
@@ -316,6 +338,14 @@ export function registerPastasRoutes(r) {
         return;
       }
 
+      try {
+        await liberarNomePastaInativa(supabase, p.data.idEmpresa, novoPai, destNome);
+      } catch (eLib) {
+        const msg = eLib instanceof Error ? eLib.message : "Erro ao liberar nome de pasta";
+        res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
+        return;
+      }
+
       const { data: atualizada, error: eUp } = await supabase
         .from("pasta")
         .update({
@@ -328,6 +358,11 @@ export function registerPastasRoutes(r) {
         .select("*")
         .single();
       if (eUp) {
+        const msg = String(eUp.message || "");
+        if (/duplicate|unique/i.test(msg)) {
+          res.status(409).json({ error: "Já existe uma pasta com esse nome nesse nível" });
+          return;
+        }
         res.status(500).json({ error: eUp.message });
         return;
       }
@@ -436,7 +471,11 @@ export function registerPastasRoutes(r) {
 
       const { error: eDelete } = await supabase
         .from("pasta")
-        .update({ ativo: false, data_atualizacao: new Date().toISOString() })
+        .update({
+          ativo: false,
+          nome: nomePastaSoftDeleted(p.data.idPasta),
+          data_atualizacao: new Date().toISOString(),
+        })
         .eq("id_pasta", p.data.idPasta)
         .eq("id_empresa", p.data.idEmpresa)
         .eq("ativo", true);

@@ -13,6 +13,7 @@ import {
 import {
   buildMidiasBreadcrumbs,
   isMidiasDesktop,
+  midiasDeletePastaPath,
   midiasPastaIdToUi,
   nomeExibicaoSemExtensao,
   resolveMidiasPastaAtivaId,
@@ -56,6 +57,8 @@ export default function MidiasPage() {
   const [canManageMidias, setCanManageMidias] = useState(false);
   const [renameDialog, setRenameDialog] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState("");
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const [uploadZoneHover, setUploadZoneHover] = useState(false);
@@ -367,18 +370,23 @@ export default function MidiasPage() {
   }
 
   async function onDeleteMidia(idMidia) {
-    if (!empresaId || !canManageMidias) return;
+    if (!empresaId || !canManageMidias || !idMidia) {
+      return { ok: false, error: "Não foi possível remover a mídia." };
+    }
     const result = await authApiFetchWithToken(`/empresas/${empresaId}/midias/${idMidia}`, {
       method: "DELETE",
     });
     if (!result.ok || result.networkError) {
-      setMsg(result.networkError?.message || formatAuthError(result.json) || "Falha ao remover mídia.");
+      const error =
+        result.networkError?.message || formatAuthError(result.json) || "Falha ao remover mídia.";
+      setMsg(error);
       setMsgKind("err");
-      return;
+      return { ok: false, error };
     }
     setMsg("Mídia removida.");
     setMsgKind("ok");
     await loadData();
+    return { ok: true };
   }
 
   async function onRenameFolder(folder, novoNomeIn) {
@@ -413,17 +421,24 @@ export default function MidiasPage() {
   }
 
   async function onDeleteFolder(folder) {
-    if (!empresaId || !folder?.id_pasta || !canManageMidias) return;
-    const result = await authApiFetchWithToken(`/empresas/${empresaId}/pastas/${folder.id_pasta}`, {
+    if (!empresaId || !folder?.id_pasta || !canManageMidias) {
+      return { ok: false, error: "Não foi possível remover a pasta." };
+    }
+    const result = await authApiFetchWithToken(midiasDeletePastaPath(empresaId, folder.id_pasta), {
       method: "DELETE",
     });
     if (!result.ok || result.networkError) {
-      setMsg(result.networkError?.message || formatAuthError(result.json) || "Falha ao remover pasta.");
+      const error =
+        result.networkError?.message || formatAuthError(result.json) || "Falha ao remover pasta.";
+      setMsg(error);
       setMsgKind("err");
-      return;
+      return { ok: false, error };
     }
     if (pastaAtual === folder.id_pasta) setPastaAtual("");
+    setMsg("Pasta removida.");
+    setMsgKind("ok");
     await loadData();
+    return { ok: true };
   }
 
   async function onRenameMidia(midia, novoNomeIn) {
@@ -566,15 +581,19 @@ export default function MidiasPage() {
   }
 
   function openDeleteFolderDialog(folder) {
+    setConfirmError("");
+    setConfirmBusy(false);
     setConfirmDialog({
       type: "folder",
       title: "Remover pasta",
-      message: `Deseja remover a pasta "${folder.nome}"?`,
+      message: `Deseja remover a pasta "${folder.nome}"? Subpastas e imagens dentro dela também serão excluídas.`,
       item: folder,
     });
   }
 
   function openDeleteMidiaDialog(midia) {
+    setConfirmError("");
+    setConfirmBusy(false);
     setConfirmDialog({
       type: "midia",
       title: "Remover mídia",
@@ -594,17 +613,40 @@ export default function MidiasPage() {
   }
 
   async function submitConfirmDialog() {
-    if (!confirmDialog) return;
-    if (confirmDialog.type === "folder") {
-      await onDeleteFolder(confirmDialog.item);
-    } else {
-      await onDeleteMidia(confirmDialog.item.id_midia);
+    if (!confirmDialog || confirmBusy) return;
+    setConfirmBusy(true);
+    setConfirmError("");
+    const result =
+      confirmDialog.type === "folder"
+        ? await onDeleteFolder(confirmDialog.item)
+        : await onDeleteMidia(confirmDialog.item?.id_midia);
+    setConfirmBusy(false);
+    if (result?.ok) {
+      setConfirmDialog(null);
+      setConfirmError("");
+      return;
     }
-    setConfirmDialog(null);
+    setConfirmError(
+      result?.error ||
+        (confirmDialog.type === "folder"
+          ? "Não foi possível remover a pasta."
+          : "Não foi possível remover a mídia."),
+    );
   }
 
   return (
     <main className="space-y-4">
+      {msg ? (
+        <p
+          className={`rounded-lg border px-3 py-2 text-sm ${
+            msgKind === "err"
+              ? "border-red-200 bg-red-50 text-red-900"
+              : "border-accent/40 bg-accent-muted text-foreground dark:border-accent/30"
+          }`}
+        >
+          {msg}
+        </p>
+      ) : null}
       <section className="rounded-xl border border-border bg-background p-4 md:p-5">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-lg font-semibold text-foreground">Mídias</h1>
@@ -1098,24 +1140,38 @@ export default function MidiasPage() {
 
       <Modal
         open={Boolean(confirmDialog)}
-        onClose={() => setConfirmDialog(null)}
+        onClose={() => {
+          if (confirmBusy) return;
+          setConfirmDialog(null);
+          setConfirmError("");
+        }}
         title={confirmDialog?.title || "Confirmar ação"}
       >
         {confirmDialog ? (
           <>
             <p className="mt-2 text-sm text-foreground">{confirmDialog.message}</p>
+            {confirmError ? (
+              <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-sm text-red-900">
+                {confirmError}
+              </p>
+            ) : null}
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
+                disabled={confirmBusy}
                 onClick={() => void submitConfirmDialog()}
-                className="rounded-md border border-red-500/60 bg-red-100 px-3 py-1.5 text-sm font-medium text-red-900 hover:bg-red-200 dark:border-red-500/40 dark:bg-red-950/45 dark:font-normal dark:text-red-100 dark:hover:bg-red-950/65"
+                className="rounded-md border border-red-500/60 bg-red-100 px-3 py-1.5 text-sm font-medium text-red-900 hover:bg-red-200 disabled:opacity-60 dark:border-red-500/40 dark:bg-red-950/45 dark:font-normal dark:text-red-100 dark:hover:bg-red-950/65"
               >
-                Confirmar
+                {confirmBusy ? "Removendo…" : "Confirmar"}
               </button>
               <button
                 type="button"
-                onClick={() => setConfirmDialog(null)}
-                className="rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-muted"
+                disabled={confirmBusy}
+                onClick={() => {
+                  setConfirmDialog(null);
+                  setConfirmError("");
+                }}
+                className="rounded-md border border-border px-3 py-1.5 text-sm text-foreground hover:bg-muted disabled:opacity-60"
               >
                 Cancelar
               </button>
@@ -1123,18 +1179,6 @@ export default function MidiasPage() {
           </>
         ) : null}
       </Modal>
-
-      {msg ? (
-        <p
-          className={`rounded-lg border px-3 py-2 text-sm ${
-            msgKind === "err"
-              ? "border-red-200 bg-red-50 text-red-900"
-              : "border-accent/40 bg-accent-muted text-foreground dark:border-accent/30"
-          }`}
-        >
-          {msg}
-        </p>
-      ) : null}
     </main>
   );
 }

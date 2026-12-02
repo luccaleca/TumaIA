@@ -21,6 +21,17 @@ const REVISE_IMAGE_PROMPT_RE = /^alterar\s+imagem\s*[!.?]*$/i;
 const RESET_SESSION_RE =
   /^(?:nova\s+conversa|resetar|reiniciar|reinicia|reinicar|reinciar|reniciar)\s*[!.?]*$/i;
 
+/** Aceite do resumo («sim», «pode», «ok», «manda ver», «aceito»…) — vira «gerar imagem» quando o resumo está pronto. */
+const BRIEFING_ACCEPT_RE =
+  /^(sim|ok|okay|pode|gera|gerar|manda|bora|vai|isso|fechado|fechou|beleza|perfeito|show|aceito|aceita|confirmo|confirma|confirmado|confirmada|manda\s+ver|pode\s+(gerar|mandar|seguir|fazer|ir)|isso\s+mesmo|sim\s+pode|pode\s+sim|pode\s+gerar\s+a\s+imagem|gera\s+a\s+imagem)[!.,\s]*$/i;
+
+/**
+ * @param {string} text
+ */
+export function isBriefingAcceptPhrase(text) {
+  return BRIEFING_ACCEPT_RE.test(String(text || "").trim());
+}
+
 /**
  * @param {string} text
  * @returns {{

@@ -54,6 +54,7 @@ import {
   trimChatHistoryForApi,
 } from "../services/chatHistoryLimit.js";
 import {
+  appendGeneratedImageChatMessage,
   conversaPertenceAoUsuario,
   persistChatGeneratedImages,
 } from "../services/chatGeneratedImageStorage.js";
@@ -245,7 +246,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
       });
       if (!out.ok) {
         res.status(out.status || 500).json({
-          error: friendlyGrokImageError(out.error),
+          error: friendlyGrokImageError(out.error),
         });
         return;
       }
@@ -274,7 +275,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
       });
       if (!out.ok) {
         res.status(out.status || 500).json({
-          error: friendlyOpenAiImageError(out.error),
+          error: friendlyOpenAiImageError(out.error),
         });
         return;
       }
@@ -306,7 +307,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
       );
       if (!out.ok) {
         res.status(out.status || 500).json({
-          error: friendlyReplicateGptImage2Error(out.error),
+          error: friendlyReplicateGptImage2Error(out.error),
         });
         return;
       }
@@ -387,7 +388,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
         out.error || out.status,
       );
       res.status(out.status || 500).json({
-        error: friendlyGrokImageError(out.error),
+        error: friendlyGrokImageError(out.error),
       });
       return;
     }
@@ -468,7 +469,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     });
     if (!out.ok) {
       res.status(out.status || 500).json({
-        error: friendlyOpenAiImageError(out.error),
+        error: friendlyOpenAiImageError(out.error),
       });
       return;
     }
@@ -553,7 +554,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
         out.error || out.status,
       );
       res.status(out.status || 500).json({
-        error: friendlyReplicateGptImage2Error(out.error),
+        error: friendlyReplicateGptImage2Error(out.error),
       });
       return;
     }
@@ -741,6 +742,26 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     } catch (err) {
       console.warn(
         "[ia/image-preview] persistência da prévia no storage falhou — entregando URLs originais:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  // Mensagem na conversa no servidor: sobrevive se o usuário sair do chat no meio da geração.
+  if (idConversa && image_urls.length) {
+    try {
+      const modelLabel =
+        typeof out.model === "string" && out.model.trim() ? ` (${out.model.trim()})` : "";
+      await appendGeneratedImageChatMessage(db, idConversa, {
+        imageUrls: image_urls,
+        imageMidiaIds: image_midia_ids,
+        imageStoragePaths: image_storage_paths,
+        model: out.model,
+        content: `Prévia da imagem${modelLabel}:`,
+      });
+    } catch (err) {
+      console.warn(
+        "[ia/image-preview] falha ao gravar prévia na conversa:",
         err instanceof Error ? err.message : err,
       );
     }

@@ -46,6 +46,15 @@ export function midiasPastaIdToUi(pastaId, pastaUploadRaiz) {
 }
 
 /**
+ * DELETE de pasta com conteúdo exige recursive no backend.
+ * @param {string} idEmpresa
+ * @param {string} idPasta
+ */
+export function midiasDeletePastaPath(idEmpresa, idPasta) {
+  return `/empresas/${encodeURIComponent(idEmpresa)}/pastas/${encodeURIComponent(idPasta)}?recursive=true`;
+}
+
+/**
  * @param {Array<{ id_pasta: string, id_pasta_pai?: string | null, nome?: string }>} pastas
  * @param {string} pastaAtualUi
  * @param {string | null | undefined} pastaUploadRaiz

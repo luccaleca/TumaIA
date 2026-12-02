@@ -268,7 +268,19 @@ export function registerMidiasRoutes(r) {
       }
 
       if (midia.caminho_storage) {
-        await supabase.storage.from(MEDIA_BUCKET).remove([midia.caminho_storage]);
+        try {
+          const { error: eRm } = await supabase.storage
+            .from(MEDIA_BUCKET)
+            .remove([midia.caminho_storage]);
+          if (eRm) {
+            console.warn("[midias] storage ao remover:", eRm.message || eRm);
+          }
+        } catch (rmErr) {
+          console.warn(
+            "[midias] storage ao remover:",
+            rmErr instanceof Error ? rmErr.message : rmErr,
+          );
+        }
       }
       res.json({ removido: true, id_midia: p.data.idMidia });
     } catch (e) {

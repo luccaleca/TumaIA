@@ -668,14 +668,14 @@ CREATE INDEX pasta_id_pasta_pai_idx ON public.pasta USING btree (id_pasta_pai);
 -- Name: pastas_nome_unico_filho; Type: INDEX; Schema: public; Owner: postgres
 --
 
-CREATE UNIQUE INDEX pasta_nome_unico_filho ON public.pasta USING btree (id_empresa, id_pasta_pai, nome) WHERE (id_pasta_pai IS NOT NULL);
+CREATE UNIQUE INDEX pasta_nome_unico_filho ON public.pasta USING btree (id_empresa, id_pasta_pai, nome) WHERE ((id_pasta_pai IS NOT NULL) AND (ativo = true));
 
 
 --
 -- Name: pastas_nome_unico_raiz; Type: INDEX; Schema: public; Owner: postgres
 --
 
-CREATE UNIQUE INDEX pasta_nome_unico_raiz ON public.pasta USING btree (id_empresa, nome) WHERE (id_pasta_pai IS NULL);
+CREATE UNIQUE INDEX pasta_nome_unico_raiz ON public.pasta USING btree (id_empresa, nome) WHERE ((id_pasta_pai IS NULL) AND (ativo = true));
 
 
 --

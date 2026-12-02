@@ -430,6 +430,54 @@ export async function contarConteudoPasta(supabase, idEmpresa, idPasta) {
 }
 
 /**
+ * Nome único para pasta soft-deleted (libera o índice único de nome no nível).
+ * @param {string} idPasta
+ */
+export function nomePastaSoftDeleted(idPasta) {
+  return `__removida_${String(idPasta || "").trim()}`;
+}
+
+/**
+ * Pastas inativas com o mesmo nome no mesmo nível ainda ocupam o UNIQUE INDEX.
+ * Renomeia-as para liberar o nome antes de criar/renomear.
+ * @param {import("@supabase/supabase-js").SupabaseClient} supabase
+ * @param {string} idEmpresa
+ * @param {string | null} idPastaPai
+ * @param {string} nome
+ */
+export async function liberarNomePastaInativa(supabase, idEmpresa, idPastaPai, nome) {
+  const nomeLimpo = String(nome || "").trim();
+  if (!nomeLimpo) return 0;
+  let q = supabase
+    .from("pasta")
+    .select("id_pasta")
+    .eq("id_empresa", idEmpresa)
+    .eq("nome", nomeLimpo)
+    .eq("ativo", false);
+  q = idPastaPai == null ? q.is("id_pasta_pai", null) : q.eq("id_pasta_pai", idPastaPai);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  let n = 0;
+  const agora = new Date().toISOString();
+  for (const row of data || []) {
+    const id = row?.id_pasta;
+    if (!id) continue;
+    const { error: eUp } = await supabase
+      .from("pasta")
+      .update({
+        nome: nomePastaSoftDeleted(id),
+        data_atualizacao: agora,
+      })
+      .eq("id_pasta", id)
+      .eq("id_empresa", idEmpresa)
+      .eq("ativo", false);
+    if (eUp) throw new Error(eUp.message);
+    n += 1;
+  }
+  return n;
+}
+
+/**
  * Soft-delete da pasta e de toda a árvore abaixo (mídias + subpastas).
  * @param {import("@supabase/supabase-js").SupabaseClient} supabase
  * @param {string} idEmpresa
@@ -452,9 +500,18 @@ export async function removerPastaComConteudo(supabase, idEmpresa, idPasta, opts
   const ids = [...subtree];
   const agora = new Date().toISOString();
 
-  const midias = await supabaseCountExact(supabase, "midia", (q) =>
-    q.eq("id_empresa", idEmpresa).in("id_pasta", ids).eq("ativo", true),
-  );
+  const { data: midiasRows, error: eMidiasList } = await supabase
+    .from("midia")
+    .select("id_midia, caminho_storage")
+    .eq("id_empresa", idEmpresa)
+    .in("id_pasta", ids)
+    .eq("ativo", true);
+  if (eMidiasList) throw new Error(eMidiasList.message);
+
+  const midias = (midiasRows || []).length;
+  const caminhos = (midiasRows || [])
+    .map((m) => String(m.caminho_storage || "").trim())
+    .filter(Boolean);
 
   const { error: eMidias } = await supabase
     .from("midia")
@@ -464,13 +521,34 @@ export async function removerPastaComConteudo(supabase, idEmpresa, idPasta, opts
     .eq("ativo", true);
   if (eMidias) throw new Error(eMidias.message);
 
-  const { error: ePastas } = await supabase
-    .from("pasta")
-    .update({ ativo: false, data_atualizacao: agora })
-    .eq("id_empresa", idEmpresa)
-    .in("id_pasta", ids)
-    .eq("ativo", true);
-  if (ePastas) throw new Error(ePastas.message);
+  for (const id of ids) {
+    const { error: ePastas } = await supabase
+      .from("pasta")
+      .update({
+        ativo: false,
+        nome: nomePastaSoftDeleted(id),
+        data_atualizacao: agora,
+      })
+      .eq("id_empresa", idEmpresa)
+      .eq("id_pasta", id)
+      .eq("ativo", true);
+    if (ePastas) throw new Error(ePastas.message);
+  }
+
+  if (caminhos.length) {
+    try {
+      for (let i = 0; i < caminhos.length; i += 100) {
+        const lote = caminhos.slice(i, i + 100);
+        const { error: eRm } = await supabase.storage.from(MEDIA_BUCKET).remove(lote);
+        if (eRm) console.warn("[pastas] storage ao remover árvore:", eRm.message || eRm);
+      }
+    } catch (rmErr) {
+      console.warn(
+        "[pastas] storage ao remover árvore:",
+        rmErr instanceof Error ? rmErr.message : rmErr,
+      );
+    }
+  }
 
   return { pastas: ids.length, midias };
 }

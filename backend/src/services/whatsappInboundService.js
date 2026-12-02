@@ -2,7 +2,7 @@ import { getSupabaseAdmin } from "../supabaseAdmin.js";
 import { toUserFacingText } from "../lib/clientError.js";
 import { env } from "../config.js";
 import { detectImageGenerationIntentFromHistory } from "./chatDeliveryUi.js";
-import { parseTypedDeliveryCommand } from "./chatDeliveryCommands.js";
+import { parseTypedDeliveryCommand, isBriefingAcceptPhrase } from "./chatDeliveryCommands.js";
 import { processChatMessage } from "./processChatMessage.js";
 import { generatePostContextProposal } from "./postContextProposalService.js";
 import { generatePostCaption } from "./postCaptionService.js";
@@ -159,7 +159,11 @@ export async function agendarPostPeloWhatsapp(session, body, auth, deps = {}) {
  * @param {string} body
  */
 async function handleDeliveryCommand(session, body) {
-  const cmd = parseTypedDeliveryCommand(body);
+  let cmd = parseTypedDeliveryCommand(body);
+  // Resumo pronto + «sim»/«pode»/«ok»: aceitar = gerar a imagem (mesmo roteiro do botão).
+  if (!cmd && session.estado === "ready_for_image" && isBriefingAcceptPhrase(body)) {
+    cmd = { type: "generate_image" };
+  }
   if (!cmd) return null;
 
   const db = getSupabaseAdmin();

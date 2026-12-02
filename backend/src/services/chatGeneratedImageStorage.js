@@ -219,3 +219,66 @@ export async function conversaPertenceAoUsuario(db, idEmpresa, idConversa, idUsu
   if (error) throw new Error(error.message);
   return Boolean(data);
 }
+
+/**
+ * Grava a prévia na conversa no servidor — assim a arte não some se o usuário sair do chat
+ * antes da resposta HTTP voltar ao navegador.
+ * @param {import("@supabase/supabase-js").SupabaseClient} db
+ * @param {string} idConversa
+ * @param {{
+ *   imageUrls: string[],
+ *   imageMidiaIds?: string[],
+ *   imageStoragePaths?: string[],
+ *   model?: string | null,
+ *   content?: string,
+ * }} payload
+ */
+export async function appendGeneratedImageChatMessage(db, idConversa, payload) {
+  const conv = String(idConversa || "").trim();
+  const urls = (payload?.imageUrls || []).map((u) => String(u || "").trim()).filter(Boolean);
+  if (!conv || !urls.length) return { appended: false };
+
+  const { data: last, error: lastErr } = await db
+    .from("chat_mensagem")
+    .select("papel, metadados_json, conteudo")
+    .eq("id_conversa", conv)
+    .order("data_criacao", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (lastErr) throw new Error(lastErr.message);
+
+  const lastMeta = last?.metadados_json && typeof last.metadados_json === "object" ? last.metadados_json : {};
+  const lastUrls = Array.isArray(lastMeta.image_urls)
+    ? lastMeta.image_urls.map((u) => String(u || "").trim()).filter(Boolean)
+    : [];
+  if (last?.papel === "assistant" && lastUrls[0] && lastUrls[0] === urls[0]) {
+    return { appended: false, reason: "duplicate" };
+  }
+
+  const modelLabel =
+    typeof payload?.model === "string" && payload.model.trim() ? ` (${payload.model.trim()})` : "";
+  const content =
+    String(payload?.content || "").trim() || `Prévia da imagem${modelLabel}:`;
+  const midiaIds = (payload?.imageMidiaIds || [])
+    .map((id) => String(id || "").trim())
+    .filter(Boolean);
+  const storagePaths = (payload?.imageStoragePaths || [])
+    .map((p) => String(p || "").trim())
+    .filter(Boolean);
+
+  const { error: insErr } = await db.from("chat_mensagem").insert({
+    id_conversa: conv,
+    papel: "assistant",
+    conteudo: content.slice(0, 50000),
+    metadados_json: {
+      image_urls: urls,
+      ...(midiaIds.length ? { image_midia_ids: midiaIds } : {}),
+      ...(storagePaths.length ? { image_storage_paths: storagePaths } : {}),
+      ui_actions: [{ id: "generate_caption", label: "Gerar legenda" }],
+      generated_image_server_persist: true,
+    },
+    data_criacao: new Date().toISOString(),
+  });
+  if (insErr) throw new Error(insErr.message);
+  return { appended: true };
+}

@@ -23,6 +23,7 @@ import {
   loadChatSession,
   saveChatSession,
 } from "../../../lib/chatSessionPersistence";
+import { getPendingImageGen, trackPendingImageGen } from "../../../lib/chatPendingImageGen";
 import { assistantBubbleSurfaceClass } from "../../../lib/chatResponseOrigin";
 import { IDENTIDADE_CONTEXTO_NOME } from "../../../lib/identidadeMarcaUi";
 import { resolveEmpresaAtivaId, setEmpresaAtiva, empresaRowFromMinhas, idEmpresaUltimaFromMinhasPayload } from "../../../lib/empresaAtiva";
@@ -167,6 +168,12 @@ function shouldGenerateImagePreviewDirectly(text) {
   if (HIDDEN_USER_LINES.has(raw)) return true;
   const t = raw.toLowerCase();
   if (/^confirmad[oa]\b/.test(t) || /^(confirmo|confirmar)\b/.test(t)) return true;
+  // Aceite curto depois do resumo («sim», «pode», «ok», «manda ver»). Só vale com resumo confirmável (confirmAnchor).
+  if (
+    /^(sim|ok|okay|pode|gera|gerar|manda|bora|vai|isso|fechado|fechou|beleza|perfeito|show|aceito|aceita|confirma|manda\s+ver|pode\s+(gerar|mandar|seguir|fazer|ir)|isso\s+mesmo|sim\s+pode|pode\s+sim)[!.,\s]*$/.test(t)
+  ) {
+    return true;
+  }
   if (t.length < 8) return false;
   return (
     (/\bconfirm(ar|o|ado)\b/.test(t) && /\b(imagem|arte)\b/.test(t)) ||
@@ -1107,6 +1114,30 @@ export default function PainelChatPage() {
     };
   }, [empresaReady, empresaId, loadListaConversas, loadConversa, resetArteBriefDraft]);
 
+  // Se saiu do chat no meio da geração, retoma o banner e recarrega a conversa (arte já pode estar no servidor).
+  useEffect(() => {
+    if (!conversaId) return undefined;
+    const pending = getPendingImageGen(conversaId);
+    if (!pending) return undefined;
+    let cancelled = false;
+    setImageGeneratingAfterId("pending-resume");
+    setSending(true);
+    (async () => {
+      try {
+        await pending.promise;
+      } catch {
+        /* ignore */
+      }
+      if (cancelled) return;
+      await loadConversa(conversaId, { remember: false });
+      setImageGeneratingAfterId(null);
+      setSending(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [conversaId, loadConversa]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, sending]);
@@ -1160,65 +1191,71 @@ export default function PainelChatPage() {
           : conversaId && UUID_RE.test(String(conversaId))
             ? String(conversaId)
             : null;
-      const result = await authApiFetchWithToken("/ia/image-preview", {
-        method: "POST",
-        body: JSON.stringify(
-          buildImagePreviewRequestBody({
-            history: historyFull,
-            empresaId,
-            conversaId: idConversa,
-            proposal: prop,
-            supplementLinks: supplementLinks || [],
-            arteDraft: arteBriefDraftRef.current,
-            revisionSourceUrl,
-            revisionInstructions,
-          }),
-        ),
-        timeoutMs: IMAGE_PREVIEW_TIMEOUT_MS,
-        timeoutLabel: "image-preview",
-      });
-      if (!result.ok || result.networkError) {
-        const qualitySummary =
-          result.json?.quality_review &&
-          typeof result.json.quality_review === "object" &&
-          typeof result.json.quality_review.summary === "string"
-            ? result.json.quality_review.summary.trim()
-            : "";
-        const msg =
-          (qualitySummary && result.json?.rejected_preview ? qualitySummary : null) ||
-          (result.status === 422
-            ? "A imagem foi barrada na revisão automática. Ajuste o pedido ou tente de novo."
-            : null) ||
-          apiErrText(result, "Não foi possível gerar a imagem agora.", "image");
-        return { ok: false, error: toUserMessage(msg, "image"), status: result.status };
-      }
-      const urls = Array.isArray(result.json?.image_urls) ? result.json.image_urls.filter(Boolean) : [];
-      if (!urls.length) {
+
+      const run = (async () => {
+        const result = await authApiFetchWithToken("/ia/image-preview", {
+          method: "POST",
+          body: JSON.stringify(
+            buildImagePreviewRequestBody({
+              history: historyFull,
+              empresaId,
+              conversaId: idConversa,
+              proposal: prop,
+              supplementLinks: supplementLinks || [],
+              arteDraft: arteBriefDraftRef.current,
+              revisionSourceUrl,
+              revisionInstructions,
+            }),
+          ),
+          timeoutMs: IMAGE_PREVIEW_TIMEOUT_MS,
+          timeoutLabel: "image-preview",
+        });
+        if (!result.ok || result.networkError) {
+          const qualitySummary =
+            result.json?.quality_review &&
+            typeof result.json.quality_review === "object" &&
+            typeof result.json.quality_review.summary === "string"
+              ? result.json.quality_review.summary.trim()
+              : "";
+          const msg =
+            (qualitySummary && result.json?.rejected_preview ? qualitySummary : null) ||
+            (result.status === 422
+              ? "A imagem foi barrada na revisão automática. Ajuste o pedido ou tente de novo."
+              : null) ||
+            apiErrText(result, "Não foi possível gerar a imagem agora.", "image");
+          return { ok: false, error: toUserMessage(msg, "image"), status: result.status };
+        }
+        const urls = Array.isArray(result.json?.image_urls) ? result.json.image_urls.filter(Boolean) : [];
+        if (!urls.length) {
+          return {
+            ok: false,
+            error:
+              "A geração terminou sem imagem. O formato pode ter sido atualizado no resumo, mas a prévia não foi entregue — tente de novo.",
+            status: result.status,
+          };
+        }
+        const imageMidiaIds = Array.isArray(result.json?.image_midia_ids)
+          ? result.json.image_midia_ids.filter((id) => typeof id === "string" && UUID_RE.test(id.trim()))
+          : [];
+        const storagePaths = Array.isArray(result.json?.image_storage_paths)
+          ? result.json.image_storage_paths.filter((p) => typeof p === "string" && p.trim())
+          : [];
         return {
-          ok: false,
-          error:
-            "A geração terminou sem imagem. O formato pode ter sido atualizado no resumo, mas a prévia não foi entregue — tente de novo.",
-          status: result.status,
+          ok: true,
+          urls,
+          imageMidiaIds,
+          storagePaths,
+          model: result.json?.model,
+          contexto: result.json?.contexto_geracao,
+          imageGeneration:
+            result.json?.image_generation && typeof result.json.image_generation === "object"
+              ? result.json.image_generation
+              : null,
         };
-      }
-      const imageMidiaIds = Array.isArray(result.json?.image_midia_ids)
-        ? result.json.image_midia_ids.filter((id) => typeof id === "string" && UUID_RE.test(id.trim()))
-        : [];
-      const storagePaths = Array.isArray(result.json?.image_storage_paths)
-        ? result.json.image_storage_paths.filter((p) => typeof p === "string" && p.trim())
-        : [];
-      return {
-        ok: true,
-        urls,
-        imageMidiaIds,
-        storagePaths,
-        model: result.json?.model,
-        contexto: result.json?.contexto_geracao,
-        imageGeneration:
-          result.json?.image_generation && typeof result.json.image_generation === "object"
-            ? result.json.image_generation
-            : null,
-      };
+      })();
+
+      if (idConversa) trackPendingImageGen(idConversa, run);
+      return run;
     },
     [empresaId, conversaId],
   );

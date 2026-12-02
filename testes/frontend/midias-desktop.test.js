@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   buildMidiasBreadcrumbs,
   isMidiasDesktop,
+  midiasDeletePastaPath,
   midiasPastaIdToUi,
   nomeExibicaoSemExtensao,
   resolveMidiasPastaAtivaId,
@@ -32,6 +33,13 @@ describe("midiasDesktop", () => {
     assert.equal(nomeExibicaoSemExtensao("pizza.JPG"), "pizza");
     assert.equal(nomeExibicaoSemExtensao("já limpo"), "já limpo");
     assert.equal(nomeExibicaoSemExtensao("", "foto.webp"), "foto");
+  });
+
+  it("delete de pasta manda recursive=true", () => {
+    assert.equal(
+      midiasDeletePastaPath("emp-1", "pasta-2"),
+      "/empresas/emp-1/pastas/pasta-2?recursive=true",
+    );
   });
 
   it("breadcrumb não inclui a área de trabalho", () => {
