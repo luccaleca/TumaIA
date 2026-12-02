@@ -11,7 +11,8 @@
     "test:llama:text": "node ia/tests/check-llama-text.mjs",
     "check:replicate": "node scripts/check-replicate.mjs",
     "diag:image-flow": "node scripts/diag-image-flow.mjs",
-    "test:replicate:smoke": "node scripts/run-replicate-smoke.mjs"
+    "test:replicate:smoke": "node scripts/run-replicate-smoke.mjs",
+    "instagram:cache": "node scripts/instagram-cache-prefetch.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { env } from "../config.js";
+import { env, getImageProvider } from "../config.js";
 import { DEFAULT_OLLAMA_CHAT_MODEL } from "../ollamaDefaults.js";
 import { llamaChatCompletionJson } from "./llamaOpenAiClient.js";
 import { recordLlamaTextCall } from "./llamaUsage.js";
@@ -887,7 +887,7 @@ function shouldUsePanelProposalFallback(err) {
 async function llamaGenerateJson(promptUser) {
   if (!(env.LLAMA_BASE_URL?.trim() || env.LLAMA_MODEL?.trim())) {
     throw new Error(
-      "Configure LLAMA_BASE_URL e/ou LLAMA_MODEL no .env do backend (API OpenAI-compatível, ex. Ollama).",
+      "Resumo automático indisponível no momento.",
     );
   }
   const proposalModel = (env.LLAMA_PROPOSAL_MODEL || env.LLAMA_MODEL || DEFAULT_OLLAMA_CHAT_MODEL).trim();
@@ -901,7 +901,7 @@ async function llamaGenerateJson(promptUser) {
     model: proposalModel,
     timeoutMs,
     timeoutMessage:
-      "Tempo esgotado aguardando o Llama (Ollama). O painel usará um resumo automático com os dados cadastrados.",
+      "O resumo automático está demorando. Usaremos os dados já cadastrados.",
   });
 }
 
@@ -1044,7 +1044,7 @@ export async function generatePostContextProposal(opts) {
         post_context_proposal: mergedProposal,
         briefing_status: "collecting",
         missing_slots: rawGate.missing_slots,
-        _meta: { pipeline: "raw", provider: env.IMAGE_PROVIDER || "grok" },
+        _meta: { pipeline: "raw", provider: getImageProvider() },
       };
     }
     return {
@@ -1056,7 +1056,7 @@ export async function generatePostContextProposal(opts) {
       post_context_proposal: mergedProposal,
       briefing_status: rawBrief.briefing_status,
       missing_slots: rawBrief.missing_slots,
-      _meta: { pipeline: "raw", provider: env.IMAGE_PROVIDER || "grok" },
+      _meta: { pipeline: "raw", provider: getImageProvider() },
     };
   }
 

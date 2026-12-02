@@ -1,3 +1,4 @@
+import { toClientError } from "../lib/clientError.js";
 import { getSupabaseAdmin } from "../supabaseAdmin.js";
 import { resolveTumaCoreEmpresaAutorizada } from "../modules/tumacore/empresaAuth.js";
 
@@ -10,7 +11,7 @@ export async function requireTumaCoreEmpresa(req, res, next) {
   try {
     const db = getSupabaseAdmin();
     if (!db) {
-      res.status(503).json({ error: "Supabase não configurado no servidor" });
+      res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
       return;
     }
 
@@ -31,9 +32,7 @@ export async function requireTumaCoreEmpresa(req, res, next) {
   } catch (e) {
     console.error("requireTumaCoreEmpresa:", e);
     if (!res.headersSent) {
-      res.status(500).json({
-        error: e instanceof Error ? e.message : "Falha ao autorizar TumaCore Empresa",
-      });
+      res.status(500).json(toClientError(e, "generic", "INTERNAL"));
     }
   }
 }

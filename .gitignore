@@ -23,6 +23,12 @@ credentials/
 # Demo front temporário (não versionar no main; desenvolvimento na branch demo)
 backend/demo/
 
+# Cache local de posts Instagram (demo) — manter pasta com .gitkeep
+backend/data/instagram-cache/**
+!backend/data/instagram-cache/.gitkeep
+backend/data/instagram-tmp/
+backend/data/identidade-tmp/
+
 dist/
 build/
 npm-debug.log*

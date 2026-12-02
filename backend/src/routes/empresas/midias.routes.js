@@ -1,3 +1,4 @@
+import { toClientError } from "../../lib/clientError.js";
 import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import {
   getOrCreatePastaUploadRaiz,
   midiaParam,
   patchMidiaBody,
+  nomeExibicaoSemExtensao,
   podeGerenciarMidias,
   safeExt,
   uploadMidiaBody,
@@ -40,7 +42,7 @@ export function registerMidiasRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -73,7 +75,7 @@ export function registerMidiasRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.listMidias:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -92,7 +94,7 @@ export function registerMidiasRoutes(r) {
 
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -122,7 +124,7 @@ export function registerMidiasRoutes(r) {
         }
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Erro ao resolver pasta de destino";
-        res.status(500).json({ error: msg });
+        res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
         return;
       }
 
@@ -178,7 +180,7 @@ export function registerMidiasRoutes(r) {
         id_pasta: idPastaDestino,
         criado_por_usuario_id: req.usuario.id_usuario,
         nome_arquivo: b.nome_arquivo,
-        nome_exibicao: b.nome_exibicao?.trim() || b.nome_arquivo,
+        nome_exibicao: nomeExibicaoSemExtensao(b.nome_exibicao, b.nome_arquivo),
         tipo_midia: b.tipo_midia,
         formato_arquivo: b.mime_type,
         url_arquivo: publicUrl || null,
@@ -209,7 +211,7 @@ export function registerMidiasRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.uploadMidiaBase64:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -222,7 +224,7 @@ export function registerMidiasRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -272,7 +274,7 @@ export function registerMidiasRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.deleteMidia:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -290,7 +292,7 @@ export function registerMidiasRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -327,7 +329,9 @@ export function registerMidiasRoutes(r) {
       }
 
       const nomeExFinal =
-        wantNomeRaw !== undefined ? wantNomeRaw.trim() : midia.nome_exibicao;
+        wantNomeRaw !== undefined
+          ? nomeExibicaoSemExtensao(wantNomeRaw, midia.nome_arquivo)
+          : midia.nome_exibicao;
       const mudouNome = wantNomeRaw !== undefined && nomeExFinal !== midia.nome_exibicao;
       const mudouPasta = wantPasta !== undefined && wantPasta !== midia.id_pasta;
 
@@ -407,7 +411,7 @@ export function registerMidiasRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.patchMidia:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 }

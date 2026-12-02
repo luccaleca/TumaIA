@@ -19,7 +19,7 @@ const warmSessions = new Map();
 function resolveApiKey() {
   const apiKey = String(env.CHAT_CLOUD_API_KEY || "").trim();
   if (!apiKey) {
-    throw new Error("CHAT_CLOUD_API_KEY não configurado no backend/.env");
+    throw new Error("Não conseguimos responder. Tente de novo em instantes.");
   }
   return apiKey;
 }
@@ -181,9 +181,10 @@ export function buildCloudChatPrompt(input) {
     "Você é a Tuma IA — assistente de marketing e criação de posts para Instagram.",
     `Responda em português do Brasil, tom de colega, em 2 a 4 frases curtas.`,
     `Não invente produtos${emp}. Não mencione APIs, modelos internos ou ferramentas de infraestrutura.`,
+    "Nunca mencione correções, bugs, versões anteriores, nomes de arquivos internos, extensões ou detalhes técnicos. Responda como um produto pronto, descrevendo só o que o usuário pode fazer.",
     "Responda DIRETO o que o usuário perguntou. Não repita saudação nem «O que você precisa hoje?».",
     "Interprete linguagem humana: produto, intenção, tema, oferta, estilo e formato sem exigir formulário.",
-    "Pergunte só o que faltar de verdade. Se produto/formato/preço já estão no contexto, não pergunte de novo.",
+    "Pergunte só o que faltar de verdade. Se produto/formato/preço constam no contexto, não pergunte de novo.",
     "Nunca diga que a imagem foi gerada sem a prévia real do sistema.",
     "Se pedirem post ou arte e o briefing estiver claro, diga que vai montar o resumo no painel para confirmar.",
   ];
@@ -376,14 +377,22 @@ export async function promptCloudChat(input) {
 /**
  * One-shot JSON via o mesmo agente cloud do chat (sem XAI_API_KEY).
  * @param {string} promptUser
- * @param {{ imageDataUrl?: string | null, temperatureHint?: string }} [opts]
+ * @param {{
+ *   imageDataUrl?: string | null,
+ *   imageDataUrls?: Array<string | null | undefined>,
+ *   temperatureHint?: string,
+ * }} [opts]
  * @returns {Promise<{ parsed: unknown, model: string, rawContent: string }>}
  */
 export async function promptCloudJson(promptUser, opts = {}) {
   const prompt = String(promptUser || "").trim();
   if (!prompt) throw new Error("Prompt vazio");
 
-  const image = opts.imageDataUrl ? parseDataUrlImage(opts.imageDataUrl) : null;
+  const multi = Array.isArray(opts.imageDataUrls)
+    ? opts.imageDataUrls.map((u) => (u ? parseDataUrlImage(u) : null)).filter(Boolean)
+    : [];
+  const single = !multi.length && opts.imageDataUrl ? parseDataUrlImage(opts.imageDataUrl) : null;
+  const images = multi.length ? multi : single ? [single] : [];
   const modelId = resolveCloudChatModel().id;
   const agentOpts = buildAgentOptions();
   const agent = await Agent.create(agentOpts);
@@ -395,8 +404,11 @@ export async function promptCloudJson(promptUser, opts = {}) {
   ].join("\n");
 
   /** @type {string | { text: string, images?: Array<{ data: string, mimeType: string }> }} */
-  const message = image
-    ? { text, images: [{ data: image.data, mimeType: image.mimeType }] }
+  const message = images.length
+    ? {
+        text,
+        images: images.map((image) => ({ data: image.data, mimeType: image.mimeType })),
+      }
     : text;
 
   try {

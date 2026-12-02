@@ -11,6 +11,7 @@ import {
   normalizeSenhaClient,
 } from "../../lib/auth";
 import { normalizePlanoId } from "../../lib/planosCatalog";
+import { toUserMessage } from "../../lib/userMessages";
 import AuthLayout, { AuthField, AuthMessage, AuthSubmitButton } from "../components/AuthLayout";
 
 function CadastroForm() {
@@ -81,11 +82,13 @@ function CadastroForm() {
         body: JSON.stringify(body),
       });
       if (!result.ok || result.networkError) {
-        const detail =
-          result.networkError?.message ||
-          formatAuthError(result.json) ||
-          "Não foi possível concluir o cadastro.";
-        setMsg(detail);
+        console.error("cadastro:", result.networkError || result.json);
+        setMsg(
+          toUserMessage(
+            result.networkError || formatAuthError(result.json) || "Não foi possível concluir o cadastro.",
+            "generic",
+          ),
+        );
         setMsgKind("err");
         return;
       }
@@ -94,7 +97,8 @@ function CadastroForm() {
       if (planoId) qs.set("plano", planoId);
       router.push(`/login?${qs.toString()}`);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      console.error("cadastro:", err);
+      setMsg(toUserMessage(err, "generic"));
       setMsgKind("err");
     } finally {
       setLoading(false);

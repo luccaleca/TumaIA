@@ -178,7 +178,7 @@ export async function handleWhatsappCloudWebhook(body) {
     return {
       ok: false,
       status: 503,
-      error: "Configure WHATSAPP_CLOUD_ACCESS_TOKEN e WHATSAPP_CLOUD_PHONE_NUMBER_ID.",
+      error: "WhatsApp não está disponível no momento.",
     };
   }
 

@@ -110,6 +110,360 @@ function normalizePapelAgente(v, maxLen = 12000) {
 }
 
 /**
+ * @param {unknown} raw
+ * @returns {Array<{ nome: string, descricao: string, espacos_texto: string[] }>}
+ */
+export function normalizeLayoutsIdentidade(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const nome = String(item.nome ?? item.name ?? "").trim().slice(0, 80);
+    const descricao = String(item.descricao ?? item.description ?? "").trim().slice(0, 400);
+    const espacos = Array.isArray(item.espacos_texto)
+      ? item.espacos_texto
+      : Array.isArray(item.espacos)
+        ? item.espacos
+        : [];
+    const espacos_texto = espacos
+      .map((x) => String(x ?? "").trim().slice(0, 60))
+      .filter(Boolean)
+      .slice(0, 8);
+    if (!nome && !descricao) continue;
+    out.push({
+      nome: nome || "Layout",
+      descricao,
+      espacos_texto,
+    });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+const TIPOGRAFIA_CATEGORIAS = new Set(["serif", "sans-serif", "script", "display"]);
+
+/** Fallbacks por estilo — nunca deixar tipografia vazia. */
+const TIPOGRAFIA_POR_CATEGORIA = {
+  "sans-serif": {
+    escolhida: "Inter",
+    sugestoes: [
+      { google_font: "Inter", motivo: "moderna e legível" },
+      { google_font: "Montserrat", motivo: "próxima de marcas limpas" },
+      { google_font: "Poppins", motivo: "amigável e clara" },
+    ],
+  },
+  serif: {
+    escolhida: "Playfair Display",
+    sugestoes: [
+      { google_font: "Playfair Display", motivo: "clássica e elegante" },
+      { google_font: "Lora", motivo: "serif legível" },
+      { google_font: "Merriweather", motivo: "tradicional" },
+    ],
+  },
+  display: {
+    escolhida: "Oswald",
+    sugestoes: [
+      { google_font: "Oswald", motivo: "impacto em títulos" },
+      { google_font: "Bebas Neue", motivo: "cardápio e promoção" },
+      { google_font: "Anton", motivo: "chamadas fortes" },
+    ],
+  },
+  script: {
+    escolhida: "Pacifico",
+    sugestoes: [
+      { google_font: "Pacifico", motivo: "manuscrita amigável" },
+      { google_font: "Great Vibes", motivo: "elegante" },
+      { google_font: "Dancing Script", motivo: "casual" },
+    ],
+  },
+};
+
+/**
+ * @param {string} text
+ */
+function inferTipografiaCategoria(text) {
+  const t = String(text || "").toLowerCase();
+  if (/script|cursiv|manuscrit|caligraf/.test(t)) return "script";
+  if (/serif|clássic|classic|elegante|tradicional|playfair|times/.test(t)) return "serif";
+  if (/display|impacto|condensad|bebas|oswald|cardápio|cardapio|promo/.test(t)) return "display";
+  if (/moderna|sans|limpo|minimal|inter|montserrat|poppins|grotesk/.test(t)) return "sans-serif";
+  return "sans-serif";
+}
+
+/**
+ * @param {unknown} raw
+ * @returns {{ google_font: string, motivo: string }[]}
+ */
+function normalizeTipografiaSugestoes(raw, max = 3) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const item of list) {
+    if (!item) continue;
+    if (typeof item === "string") {
+      const font = item.trim().slice(0, 80);
+      if (!font) continue;
+      out.push({ google_font: font, motivo: "" });
+    } else if (typeof item === "object") {
+      const google_font = String(item.google_font ?? item.font ?? item.nome ?? "").trim().slice(0, 80);
+      if (!google_font) continue;
+      out.push({
+        google_font,
+        motivo: String(item.motivo ?? item.reason ?? "").trim().slice(0, 120),
+      });
+    }
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * Tipografia nunca vazia. Aceita string legada ou objeto novo.
+ * @param {unknown} raw
+ */
+export function normalizeTipografiaIdentidade(raw) {
+  if (typeof raw === "string") {
+    const descricao = raw.trim().slice(0, 200);
+    if (!descricao) {
+      const fb = TIPOGRAFIA_POR_CATEGORIA["sans-serif"];
+      return {
+        descricao: "Sans-serif moderna e legível",
+        categoria: "sans-serif",
+        peso: "bold",
+        caixa: "normal",
+        sugestoes: fb.sugestoes,
+        escolhida: fb.escolhida,
+        confianca: "baixa",
+      };
+    }
+    const categoria = inferTipografiaCategoria(descricao);
+    const fb = TIPOGRAFIA_POR_CATEGORIA[categoria] || TIPOGRAFIA_POR_CATEGORIA["sans-serif"];
+    return {
+      descricao,
+      categoria,
+      peso: /bold|negrito|extra/.test(descricao.toLowerCase()) ? "bold" : "regular",
+      caixa: /caixa alta|uppercase|caps/.test(descricao.toLowerCase()) ? "alta" : "normal",
+      sugestoes: fb.sugestoes,
+      escolhida: fb.escolhida,
+      confianca: "baixa",
+    };
+  }
+
+  const src = raw && typeof raw === "object" ? raw : {};
+  let categoria = String(src.categoria ?? "").trim().toLowerCase();
+  if (!TIPOGRAFIA_CATEGORIAS.has(categoria)) {
+    categoria = inferTipografiaCategoria(
+      `${src.descricao || ""} ${src.escolhida || ""} ${src.categoria || ""}`,
+    );
+  }
+  const fb = TIPOGRAFIA_POR_CATEGORIA[categoria] || TIPOGRAFIA_POR_CATEGORIA["sans-serif"];
+  let sugestoes = normalizeTipografiaSugestoes(src.sugestoes);
+  if (!sugestoes.length) sugestoes = fb.sugestoes.slice();
+  let escolhida = String(src.escolhida ?? src.google_font ?? "").trim().slice(0, 80);
+  if (!escolhida) escolhida = sugestoes[0]?.google_font || fb.escolhida;
+  const descricao =
+    String(src.descricao ?? "").trim().slice(0, 200) ||
+    `${escolhida}, ${categoria}`;
+  let confianca = String(src.confianca ?? "").trim().toLowerCase();
+  if (!["alta", "media", "média", "baixa"].includes(confianca)) confianca = "media";
+  if (confianca === "média") confianca = "media";
+
+  return {
+    descricao,
+    categoria,
+    peso: String(src.peso ?? "bold").trim().slice(0, 40) || "bold",
+    caixa: String(src.caixa ?? "normal").trim().slice(0, 40) || "normal",
+    sugestoes: sugestoes.slice(0, 3),
+    escolhida,
+    confianca,
+  };
+}
+
+/** Texto curto da tipografia (prompts / UI legada). */
+export function tipografiaComoTexto(tip) {
+  const t = normalizeTipografiaIdentidade(tip);
+  if (t.escolhida && t.descricao) return `${t.escolhida} — ${t.descricao}`.slice(0, 200);
+  return t.escolhida || t.descricao || "Inter";
+}
+
+/**
+ * Estilo das fotos estruturado. Aceita string legada.
+ * @param {unknown} raw
+ */
+export function normalizeEstiloFotoIdentidade(raw) {
+  if (typeof raw === "string") {
+    const resumo = raw.trim().slice(0, 240);
+    return {
+      resumo: resumo || "Fotos do produto em destaque, luz natural",
+      enquadramento: /close|aproxima|detalhe/i.test(resumo) ? "Close" : "",
+      angulo: "",
+      iluminacao: /luz natural|natural/i.test(resumo) ? "Luz natural" : "",
+      fundo: /fundo claro|branco/i.test(resumo) ? "Fundo claro" : "",
+      temperatura_cor: "",
+      presenca: /sem pessoa|produto só|sem gente/i.test(resumo) ? "Sem pessoas" : "",
+      edicao_filtros: /fiéis|sem filtro|cores reais/i.test(resumo) ? "Cores fiéis" : "",
+      graficos_sobrepostos: /logo/i.test(resumo) ? "Logo no canto" : "",
+      confianca: resumo ? "media" : "baixa",
+    };
+  }
+
+  const src = raw && typeof raw === "object" ? raw : {};
+  let confianca = String(src.confianca ?? "").trim().toLowerCase();
+  if (confianca === "média") confianca = "media";
+  if (!["alta", "media", "baixa"].includes(confianca)) confianca = "media";
+
+  const out = {
+    resumo: String(src.resumo ?? "").trim().slice(0, 240),
+    enquadramento: String(src.enquadramento ?? "").trim().slice(0, 80),
+    angulo: String(src.angulo ?? "").trim().slice(0, 80),
+    iluminacao: String(src.iluminacao ?? "").trim().slice(0, 80),
+    fundo: String(src.fundo ?? "").trim().slice(0, 80),
+    temperatura_cor: String(src.temperatura_cor ?? "").trim().slice(0, 80),
+    presenca: String(src.presenca ?? "").trim().slice(0, 80),
+    edicao_filtros: String(src.edicao_filtros ?? "").trim().slice(0, 80),
+    graficos_sobrepostos: String(src.graficos_sobrepostos ?? "").trim().slice(0, 80),
+    confianca,
+  };
+  if (!out.resumo && !out.enquadramento && !out.iluminacao && !out.fundo) {
+    out.resumo = "Fotos do produto em destaque, luz natural";
+    out.confianca = "baixa";
+  }
+  return out;
+}
+
+/** Rótulos curtos para a UI (Close, Luz natural…). */
+export function estiloFotoRotulos(estilo) {
+  const e = normalizeEstiloFotoIdentidade(estilo);
+  const labels = [];
+  const push = (v) => {
+    const s = String(v || "").trim();
+    if (s && !labels.includes(s) && labels.length < 8) labels.push(s);
+  };
+  push(e.enquadramento);
+  push(e.iluminacao);
+  push(e.fundo);
+  push(e.presenca);
+  push(e.edicao_filtros);
+  push(e.graficos_sobrepostos);
+  push(e.angulo);
+  push(e.temperatura_cor);
+  if (!labels.length && e.resumo) {
+    for (const part of e.resumo.split(/[,;/|]+/)) push(part);
+  }
+  return labels.slice(0, 6);
+}
+
+/**
+ * Índices de posts + % por cor / campo (prova na UI).
+ * @param {unknown} raw
+ */
+export function normalizeEvidenciasIdentidade(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  /** @type {Record<string, { posts: number[], pct: number }>} */
+  const cores = {};
+  const coresSrc = src.cores && typeof src.cores === "object" ? src.cores : {};
+  for (const [hexRaw, info] of Object.entries(coresSrc)) {
+    const hex = normalizeHexColor(hexRaw);
+    if (!hex) continue;
+    const posts = Array.isArray(info?.posts)
+      ? info.posts.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 0)
+      : Array.isArray(info)
+        ? info.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 0)
+        : [];
+    const pct = Number(info?.pct ?? info?.percentual ?? (posts.length ? Math.round((posts.length / 12) * 100) : 0));
+    cores[hex] = {
+      posts: [...new Set(posts)].slice(0, 30),
+      pct: Math.min(100, Math.max(0, Number.isFinite(pct) ? Math.round(pct) : 0)),
+    };
+  }
+
+  function fieldEv(key) {
+    const v = src[key];
+    if (Array.isArray(v)) {
+      return {
+        posts: v.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 0).slice(0, 30),
+        confianca: "media",
+      };
+    }
+    if (v && typeof v === "object") {
+      let confianca = String(v.confianca ?? "media").trim().toLowerCase();
+      if (confianca === "média") confianca = "media";
+      if (!["alta", "media", "baixa"].includes(confianca)) confianca = "media";
+      return {
+        posts: Array.isArray(v.posts)
+          ? v.posts.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 0).slice(0, 30)
+          : [],
+        confianca,
+      };
+    }
+    return { posts: [], confianca: "media" };
+  }
+
+  return {
+    cores,
+    tipografia: fieldEv("tipografia"),
+    estilo_foto: fieldEv("estilo_foto"),
+    logo: fieldEv("logo"),
+    tom_voz: fieldEv("tom_voz"),
+    publico: fieldEv("publico"),
+    sobre_empresa: fieldEv("sobre_empresa"),
+    evitar: fieldEv("evitar"),
+    total_posts: Math.min(
+      30,
+      Math.max(
+        0,
+        Number(src.total_posts) > 0
+          ? Number(src.total_posts)
+          : Object.keys(cores).length
+            ? 12
+            : 0,
+      ),
+    ),
+  };
+}
+
+/**
+ * @param {unknown} raw
+ */
+export function normalizeKitVisualIdentidade(raw) {
+  if (raw == null || (typeof raw === "object" && !Object.keys(raw).length)) {
+    return {
+      fundo: "",
+      estilo_foto: null,
+      tipografia: null,
+      posicao_logo: "",
+      hierarquia_texto: "",
+      formato_preco: "",
+    };
+  }
+  const src = typeof raw === "object" ? raw : {};
+  const hasTipografia =
+    src.tipografia != null &&
+    (typeof src.tipografia === "string" ? String(src.tipografia).trim() : true);
+  const estiloRaw = src.estilo_foto ?? src.estilo_da_foto;
+  const hasEstilo =
+    estiloRaw != null && (typeof estiloRaw === "string" ? String(estiloRaw).trim() : true);
+  const tipografia = hasTipografia ? normalizeTipografiaIdentidade(src.tipografia) : null;
+  const estilo_foto = hasEstilo ? normalizeEstiloFotoIdentidade(estiloRaw) : null;
+  return {
+    fundo: String(src.fundo ?? estilo_foto?.fundo ?? "").trim().slice(0, 200),
+    estilo_foto,
+    tipografia,
+    posicao_logo: String(src.posicao_logo ?? "").trim().slice(0, 120),
+    hierarquia_texto: String(src.hierarquia_texto ?? "").trim().slice(0, 240),
+    formato_preco: String(src.formato_preco ?? "").trim().slice(0, 120),
+  };
+}
+
+function kitVisualTemConteudo(kit) {
+  if (!kit || typeof kit !== "object") return false;
+  if (kit.tipografia && (kit.tipografia.escolhida || kit.tipografia.descricao)) return true;
+  if (kit.estilo_foto && (kit.estilo_foto.resumo || kit.estilo_foto.enquadramento)) return true;
+  return ["fundo", "posicao_logo", "hierarquia_texto", "formato_preco"].some((k) =>
+    String(kit[k] ?? "").trim(),
+  );
+}
+
+/**
  * @param {Record<string, unknown>} raw
  */
 export function normalizeIdentidadeDados(raw) {
@@ -121,6 +475,12 @@ export function normalizeIdentidadeDados(raw) {
   } else {
     tom_voz = String(tom ?? "").trim();
   }
+  const kit_visual = normalizeKitVisualIdentidade(src.kit_visual);
+  const evidencias = normalizeEvidenciasIdentidade(src.evidencias);
+  const frase =
+    String(src.exemplo_frase_marca ?? src.frase_marca ?? src.exemplo_frase ?? "")
+      .trim()
+      .slice(0, 120);
   return {
     tipo: IDENTIDADE_TIPO,
     sobre_empresa: String(src.sobre_empresa ?? "").trim().slice(0, 2000),
@@ -136,13 +496,17 @@ export function normalizeIdentidadeDados(raw) {
     cor_primaria: normalizeHexColor(src.cor_primaria) || "",
     cor_secundaria: normalizeHexColor(src.cor_secundaria) || "",
     cores_adicionais: normalizeCoresAdicionais(src.cores_adicionais),
-    exemplo_frase_marca: String(src.exemplo_frase_marca ?? src.exemplo_frase ?? "").trim().slice(0, 120),
+    exemplo_frase_marca: frase,
+    frase_marca: frase,
     site_url: String(src.site_url ?? "").trim().slice(0, 500),
     id_midia_referencia_analise: String(src.id_midia_referencia_analise ?? "").trim() || null,
     id_midia_logo: String(src.id_midia_logo ?? "").trim() || null,
     legenda_referencia: String(src.legenda_referencia ?? "").trim().slice(0, 2000),
     /** Texto livre — “papel em branco” que o agente lê quase cru. */
     papel_agente: normalizePapelAgente(src.papel_agente ?? src.texto_livre ?? ""),
+    layouts: normalizeLayoutsIdentidade(src.layouts),
+    kit_visual: kitVisualTemConteudo(kit_visual) ? kit_visual : null,
+    evidencias,
   };
 }
 
@@ -198,6 +562,30 @@ export function refineIdentidadeFromAnalysis(raw, palette, empresaRow = null) {
     base.estilo_visual = "Limpo e moderno, fundo claro, tipografia legível";
   } else {
     base.estilo_visual = "Visual alinhado à paleta da marca, limpo e profissional";
+  }
+
+  // Tipografia / estilo_foto nunca vazios após análise.
+  const kitSrc =
+    (base.kit_visual && typeof base.kit_visual === "object" ? base.kit_visual : null) ||
+    (cleaned.kit_visual && typeof cleaned.kit_visual === "object" ? cleaned.kit_visual : null) ||
+    {};
+  const kit = normalizeKitVisualIdentidade({
+    fundo: kitSrc.fundo || "Fundo claro",
+    posicao_logo: kitSrc.posicao_logo || "Canto inferior direito",
+    hierarquia_texto: kitSrc.hierarquia_texto || "",
+    formato_preco: kitSrc.formato_preco || "R$ 00,00",
+    tipografia: kitSrc.tipografia ?? "",
+    estilo_foto: kitSrc.estilo_foto ?? kitSrc.estilo_da_foto ?? "",
+  });
+  if (!kit.posicao_logo) kit.posicao_logo = "Canto inferior direito";
+  if (!kit.formato_preco) kit.formato_preco = "R$ 00,00";
+  if (!kit.fundo) kit.fundo = kit.estilo_foto?.fundo || "Fundo claro";
+  if (!kit.tipografia) kit.tipografia = normalizeTipografiaIdentidade("");
+  if (!kit.estilo_foto) kit.estilo_foto = normalizeEstiloFotoIdentidade("");
+  base.kit_visual = kit;
+
+  if (cleaned.evidencias) {
+    base.evidencias = normalizeEvidenciasIdentidade(cleaned.evidencias);
   }
 
   return base;

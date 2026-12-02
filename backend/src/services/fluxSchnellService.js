@@ -64,7 +64,7 @@ async function executeFluxSchnellOnce(token, data) {
         model: MODEL_PATH,
         prediction_id: created?.id ?? null,
       });
-      return { ok: false, status: 502, error: "Replicate não retornou urls.get", raw: created };
+      return { ok: false, status: 502, error: "Não conseguimos gerar a imagem. Tente novamente.", raw: created };
     }
     const final = await waitForPrediction(token, getUrl);
     await recordReplicateImageOutcome({

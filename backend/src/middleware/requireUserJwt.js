@@ -1,3 +1,4 @@
+import { toClientError } from "../lib/clientError.js";
 import { getSupabaseAdmin } from "../supabaseAdmin.js";
 
 /**
@@ -9,13 +10,13 @@ export async function requireUserJwt(req, res, next) {
     const token = header?.replace(/^Bearer\s+/i, "")?.trim();
 
     if (!token) {
-      res.status(401).json({ error: "Authorization Bearer ausente" });
+      res.status(401).json({ error: "Sua sessão expirou. Entre novamente." });
       return;
     }
 
     const supabase = getSupabaseAdmin();
     if (!supabase) {
-      res.status(503).json({ error: "Supabase não configurado no servidor" });
+      res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
       return;
     }
 
@@ -25,7 +26,7 @@ export async function requireUserJwt(req, res, next) {
     } = await supabase.auth.getUser(token);
 
     if (error || !user) {
-      res.status(401).json({ error: "Token inválido ou expirado" });
+      res.status(401).json({ error: "Sua sessão expirou. Entre novamente." });
       return;
     }
 
@@ -34,9 +35,7 @@ export async function requireUserJwt(req, res, next) {
   } catch (e) {
     console.error("requireUserJwt:", e);
     if (!res.headersSent) {
-      res.status(500).json({
-        error: e instanceof Error ? e.message : "Falha ao validar token",
-      });
+      res.status(500).json(toClientError(e, "generic", "INTERNAL"));
     }
   }
 }

@@ -231,6 +231,10 @@ function PainelShell({ children }) {
     router.replace("/");
   }
 
+  const wideEmpresa =
+    pathname === "/painel/empresa" || String(pathname || "").startsWith("/painel/empresa/");
+  const shellMax = wideEmpresa ? "max-w-[1600px]" : "max-w-6xl";
+
   return (
     <div
       className={`min-h-screen bg-background text-foreground transition-colors duration-200 ${theme === "dark" ? "dark" : ""}`}
@@ -240,7 +244,7 @@ function PainelShell({ children }) {
       ) : (
         <>
           <header className="sticky top-0 z-40 border-b border-border/80 bg-background/80 backdrop-blur-xl">
-            <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+            <div className={`mx-auto flex w-full ${shellMax} items-center justify-between gap-4 px-4 py-3 sm:px-6`}>
               <Link
                 href="/painel/chat"
                 className="font-[family-name:var(--font-display)] text-xl font-bold tracking-tight"
@@ -278,7 +282,7 @@ function PainelShell({ children }) {
             </div>
           </header>
 
-          <div className="mx-auto flex w-full max-w-6xl flex-col items-stretch gap-5 px-4 py-5 sm:px-6 md:flex-row md:items-start md:gap-8 md:py-8">
+          <div className={`mx-auto flex w-full ${shellMax} flex-col items-stretch gap-5 px-4 py-5 sm:px-6 md:flex-row md:items-start md:gap-8 md:py-8`}>
             <aside className="w-full shrink-0 md:sticky md:top-24 md:w-[250px]">
               <div className="flex gap-1 overflow-x-auto rounded-2xl border border-border bg-surface p-2 shadow-sm [scrollbar-width:none] md:flex-col md:overflow-visible md:p-3 [&::-webkit-scrollbar]:hidden">
                 <nav className="flex gap-1 md:flex-col" aria-label="Menu principal">

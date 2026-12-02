@@ -11,6 +11,7 @@ import {
 import { getEmpresaAtivaId } from "../../lib/empresaAtiva";
 import { planoById, normalizePlanoId } from "../../lib/planosCatalog";
 import { savePlanoSimuladoLocal } from "../../lib/planoSimulado";
+import { toUserMessage } from "../../lib/userMessages";
 
 function PagamentoForm() {
   const router = useRouter();
@@ -84,10 +85,12 @@ function PagamentoForm() {
           router.replace(`/login?plano=${encodeURIComponent(planoId)}`);
           return;
         }
+        console.error("pagamento:", result.networkError || result.json);
         setMsg(
-          result.networkError?.message ||
-            formatAuthError(result.json) ||
-            "Não foi possível ativar o plano agora.",
+          toUserMessage(
+            result.networkError || formatAuthError(result.json) || "Não foi possível ativar o plano agora.",
+            "generic",
+          ),
         );
         setMsgKind("err");
         return;
@@ -100,7 +103,8 @@ function PagamentoForm() {
         router.push("/painel/conta");
       }, 700);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      console.error("pagamento:", err);
+      setMsg(toUserMessage(err, "generic"));
       setMsgKind("err");
     } finally {
       setLoading(false);

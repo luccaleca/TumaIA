@@ -98,7 +98,7 @@ async function executeReplicateGptImage2Once(token, data) {
         model: MODEL_PATH,
         prediction_id: created?.id ?? null,
       });
-      return { ok: false, status: 502, error: "Replicate não retornou urls.get", raw: created };
+      return { ok: false, status: 502, error: "Não conseguimos gerar a imagem. Tente novamente.", raw: created };
     }
 
     const waitMs = Number(env.REPLICATE_GPT_IMAGE_TIMEOUT_MS) || 300_000;
@@ -143,14 +143,15 @@ async function executeReplicateGptImage2Once(token, data) {
  */
 export function friendlyReplicateGptImage2Error(raw) {
   const s = String(raw || "");
+  console.error("replicateGptImage2:", s.slice(0, 500));
   if (/insufficient credit|billing|payment/i.test(s)) {
-    return "Créditos insuficientes na Replicate. Adicione saldo no painel da Replicate.";
+    return "Não conseguimos gerar a imagem. Tente novamente mais tarde.";
   }
   if (/unauthorized|invalid.*token|401/i.test(s)) {
-    return "REPLICATE_API_TOKEN inválido. Configure o token de geração de imagens no servidor.";
+    return "A geração de imagens está temporariamente indisponível.";
   }
   if (/moderation|safety|policy/i.test(s)) {
     return "Pedido bloqueado pela moderação. Ajuste o texto e tente de novo.";
   }
-  return s.length > 280 ? `${s.slice(0, 279)}…` : s || "Falha ao gerar imagem na Replicate.";
+  return "Não conseguimos gerar a imagem. Tente novamente.";
 }

@@ -41,7 +41,7 @@ export async function chatCompletionJson(prompt, options = {}) {
 async function openaiChatCompletionJson(prompt, options = {}) {
   const apiKey = (env.OPENAI_API_KEY || "").trim();
   if (!apiKey) {
-    throw Object.assign(new Error("OPENAI_API_KEY não configurada."), { status: 503 });
+    throw Object.assign(new Error("Não conseguimos gerar a imagem. Tente novamente."), { status: 503 });
   }
   if (!env.OPENAI_ALLOW_BILLING) {
     throw Object.assign(

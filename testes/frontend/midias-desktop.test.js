@@ -4,6 +4,7 @@ import {
   buildMidiasBreadcrumbs,
   isMidiasDesktop,
   midiasPastaIdToUi,
+  nomeExibicaoSemExtensao,
   resolveMidiasPastaAtivaId,
 } from "../../frontend/lib/midiasDesktop.js";
 
@@ -24,6 +25,13 @@ describe("midiasDesktop", () => {
     assert.equal(resolveMidiasPastaAtivaId("", DESKTOP), DESKTOP);
     assert.equal(resolveMidiasPastaAtivaId(FOLDER_A, DESKTOP), FOLDER_A);
     assert.equal(midiasPastaIdToUi(DESKTOP, DESKTOP), "");
+  });
+
+  it("nomeExibicaoSemExtensao tira extensão comum no upload", () => {
+    assert.equal(nomeExibicaoSemExtensao("Cerveja brasileira.png"), "Cerveja brasileira");
+    assert.equal(nomeExibicaoSemExtensao("pizza.JPG"), "pizza");
+    assert.equal(nomeExibicaoSemExtensao("já limpo"), "já limpo");
+    assert.equal(nomeExibicaoSemExtensao("", "foto.webp"), "foto");
   });
 
   it("breadcrumb não inclui a área de trabalho", () => {

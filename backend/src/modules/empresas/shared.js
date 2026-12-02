@@ -480,6 +480,19 @@ export function safeExt(filename) {
   return ext || "bin";
 }
 
+/**
+ * Nome amigável do produto no acervo: tira .jpg/.png/etc. O arquivo no storage
+ * continua com extensão via `nome_arquivo` / `caminho_storage`.
+ * @param {string | null | undefined} name
+ * @param {string | null | undefined} [fallback]
+ */
+export function nomeExibicaoSemExtensao(name, fallback = "") {
+  const raw = String(name ?? "").trim() || String(fallback ?? "").trim();
+  if (!raw) return "";
+  const withoutExt = raw.replace(/\.(jpe?g|png|webp|gif|avif|bmp|svg|heic|heif|mp4|mov|webm)$/i, "");
+  return (withoutExt.trim() || raw).slice(0, 200);
+}
+
 export const PASTA_UPLOAD_RAIZ_NOME = "Geral";
 
 export { PASTA_IDENTIDADE_MARCA_NOME } from "./midiaOrigem.js";

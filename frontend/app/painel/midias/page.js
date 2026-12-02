@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { authApiFetchWithToken, formatAuthError } from "../../../lib/auth";
+import { toUserMessage } from "../../../lib/userMessages";
 import {
   collectDroppedMediaFiles,
   collectMediaFilesFromFileList,
@@ -13,6 +14,7 @@ import {
   buildMidiasBreadcrumbs,
   isMidiasDesktop,
   midiasPastaIdToUi,
+  nomeExibicaoSemExtensao,
   resolveMidiasPastaAtivaId,
 } from "../../../lib/midiasDesktop";
 import { resolveEmpresaAtivaId, setEmpresaAtiva, empresaRowFromMinhas, idEmpresaUltimaFromMinhasPayload } from "../../../lib/empresaAtiva";
@@ -252,7 +254,7 @@ export default function MidiasPage() {
     const payload = {
       id_pasta: idPasta,
       nome_arquivo: file.name,
-      nome_exibicao: file.name,
+      nome_exibicao: nomeExibicaoSemExtensao(file.name),
       mime_type: guessMediaMimeType(file),
       tipo_midia: tipoMidia,
       base64_data: base64,
@@ -293,7 +295,8 @@ export default function MidiasPage() {
       await loadData();
       if (openPastaAfterUpload) setPastaAtual(midiasPastaIdToUi(openPastaAfterUpload, pastaUploadRaiz));
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "Falha no upload.");
+      console.error("midias.upload:", err);
+      setMsg(toUserMessage(err, "upload"));
       setMsgKind("err");
     } finally {
       setUploading(false);
@@ -425,8 +428,8 @@ export default function MidiasPage() {
 
   async function onRenameMidia(midia, novoNomeIn) {
     if (!empresaId || !midia?.id_midia || !canManageMidias) return false;
-    const novoNome = String(novoNomeIn ?? renameDialog?.value ?? "").trim();
-    const nomeAtual = String(midia.nome_exibicao || midia.nome_arquivo || "").trim();
+    const novoNome = nomeExibicaoSemExtensao(novoNomeIn ?? renameDialog?.value ?? "");
+    const nomeAtual = nomeExibicaoSemExtensao(midia.nome_exibicao, midia.nome_arquivo);
     if (!novoNome) {
       setMsg("Informe um nome para a mídia.");
       setMsgKind("err");
@@ -658,9 +661,8 @@ export default function MidiasPage() {
         ) : null}
         {empresaId ? (
           <p className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-            Recomendado: no nome da mídia, deixe só o produto (ex.: Cerveja brasileira). Use{" "}
-            <span className="font-medium text-foreground">Renomear</span> para tirar .jpg, .png e outras
-            extensões — o arquivo em si não muda, e o Tuma acha o produto certo na arte.
+            O nome do produto vem do arquivo. Para mudar, use{" "}
+            <span className="font-medium text-foreground">Renomear</span>.
           </p>
         ) : null}
 
@@ -1066,7 +1068,7 @@ export default function MidiasPage() {
           >
             {renameDialog.type === "midia" ? (
               <p className="mt-1 mb-2 text-xs text-muted-foreground">
-                Deixe só o nome do produto, sem .jpg ou .png.
+                Nome do produto que aparece na arte.
               </p>
             ) : null}
             <input

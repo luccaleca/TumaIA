@@ -50,8 +50,14 @@ async function turn(message, opts = {}) {
   return { interpret, candidate, resolved, gate };
 }
 
+const LIVE_OLLAMA_OK = isCreationLlmInterpretEnabled() && isCreationLlmOllama();
+
 function caseTest(id, fn) {
-  it(id, async () => {
+  it(id, async (t) => {
+    if (!LIVE_OLLAMA_OK) {
+      t.skip("Ollama + CHAT_CREATION_LLM_INTERPRET necessários");
+      return;
+    }
     try {
       await fn();
       RESULTS.push({ id, ok: true });

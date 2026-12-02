@@ -285,7 +285,7 @@ describe("destino de teste pelo WhatsApp", () => {
     });
     const out = await publicar(db, dados);
     assert.equal(out.ok, false);
-    assert.match(out.error, /WHATSAPP_CLOUD_TEST_TO/);
+    assert.match(out.error, /Destino de teste do WhatsApp|não está configurado/i);
     assert.equal(chamou, false);
   });
 

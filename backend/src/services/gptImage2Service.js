@@ -246,14 +246,15 @@ export async function executeGptImage2(apiKey, data) {
  */
 export function friendlyOpenAiImageError(raw) {
   const s = String(raw || "");
+  console.error("openaiImage:", s.slice(0, 500));
   if (/api[_\s]?key|invalid.*key|authentication/i.test(s)) {
-    return "Chave OpenAI inválida ou ausente (OPENAI_API_KEY).";
+    return "A geração de imagens está temporariamente indisponível.";
   }
   if (/billing|quota|insufficient/i.test(s)) {
-    return "Cota ou billing da OpenAI. Verifique o painel da conta.";
+    return "Não conseguimos gerar a imagem. Tente novamente mais tarde.";
   }
   if (/content[_\s]?policy|safety|moderation/i.test(s)) {
-    return "O pedido foi bloqueado pela moderação da OpenAI. Ajuste o texto e tente de novo.";
+    return "O pedido foi bloqueado pela moderação. Ajuste o texto e tente de novo.";
   }
-  return s.length > 280 ? `${s.slice(0, 279)}…` : s || "Falha ao gerar imagem.";
+  return "Não conseguimos gerar a imagem. Tente novamente.";
 }

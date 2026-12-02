@@ -195,7 +195,7 @@ export async function generatePostCaption(opts) {
     provider === "ollama" &&
     !(env.LLAMA_BASE_URL?.trim() || env.LLAMA_MODEL?.trim())
   ) {
-    throw Object.assign(new Error("IA de texto não configurada (LLAMA_BASE_URL / LLAMA_MODEL)."), {
+    throw Object.assign(new Error("Não conseguimos gerar o texto agora. Tente novamente."), {
       status: 503,
     });
   }

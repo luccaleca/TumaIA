@@ -32,7 +32,7 @@ describe("grokImageService helpers", () => {
   });
 
   it("friendlyGrokImageError mapeia erros comuns", () => {
-    assert.match(friendlyGrokImageError("401 unauthorized api key"), /chave.*xai/i);
+    assert.match(friendlyGrokImageError("401 unauthorized api key"), /indisponível|imagem/i);
     assert.match(friendlyGrokImageError("moderation blocked"), /moderação/i);
   });
 });

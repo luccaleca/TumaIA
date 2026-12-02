@@ -8,7 +8,7 @@ import { collectReferenceMidiaIds } from "./referenceMidiaFromProposal.js";
 import { mergeReferenceMidiaIdsFromSlashText } from "./chatCreationInterpret.js";
 import { pickHeroProductMidiaId, rankReferenceMidiaIds } from "./referenceMidiaRanking.js";
 import { wantsLogoAsHero } from "./logoReferencePolicy.js";
-import { env } from "../config.js";
+import { env, getImageProvider } from "../config.js";
 import { ensureReplicateImagePromptUrl } from "./replicateImagePromptPrep.js";
 import {
   REFERENCE_MIDIA_MAX,
@@ -174,7 +174,7 @@ export async function resolveGptImage2InputImages(
   const productNames = productRows
     .map((row) => String(row.nome_exibicao ?? row.nome_arquivo ?? "").trim())
     .filter(Boolean);
-  const prepForReplicate = (env.IMAGE_PROVIDER || "grok") === "replicate";
+  const prepForReplicate = getImageProvider() === "replicate";
   const inputImages = await resolveInputImageUrlsForGpt(db, idEmpresa, inputImageIds, {
     prepForReplicate,
     logoId,

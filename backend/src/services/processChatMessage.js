@@ -1,4 +1,4 @@
-import { env, isCloudChatLlm } from "../config.js";
+import { env, getImageProvider, isCloudChatLlm } from "../config.js";
 import { getSupabaseAdmin } from "../supabaseAdmin.js";
 import { ensureChatWorkerReady, runChatSerialized } from "./chatPythonWorker.js";
 import { detectImageGenerationIntentFromHistory } from "./chatDeliveryUi.js";
@@ -23,16 +23,11 @@ import {
   buildDemoAgentTrainingAppendix,
   isDemoAgentMode,
 } from "./demoAgentKnowledge.js";
+import { toUserFacingText } from "../lib/clientError.js";
 
 function userFacingChatError(err) {
-  const msg = err instanceof Error ? err.message : "Erro ao consultar IA";
-  if (/fetch failed|ECONNREFUSED|ENOTFOUND|network/i.test(msg)) {
-    return "Não consegui falar com o banco de dados agora. Confira a conexão/Supabase no backend e tente de novo.";
-  }
-  if (/tempo esgotado|timed?\s*out/i.test(msg)) {
-    return "A IA demorou mais que o limite configurado. Aguarde e tente de novo.";
-  }
-  return msg;
+  console.error("processChatMessage:", err instanceof Error ? err.stack || err.message : err);
+  return toUserFacingText(err, "chat");
 }
 
 /** Chat no Node (regras + LLM). Python/RAG só se TUMAIA_NODE_CHAT=false. */
@@ -218,7 +213,7 @@ export async function processChatMessage(input) {
       ? {
           route_image_generation: true,
           offer_post_context: true,
-          image_provider: env.IMAGE_PROVIDER || "grok",
+          image_provider: getImageProvider(),
           image_pipeline: env.IMAGE_PIPELINE || "raw",
         }
       : {};
@@ -293,7 +288,7 @@ export async function processChatMessage(input) {
         ? {
             route_image_generation: true,
             offer_post_context: true,
-            image_provider: env.IMAGE_PROVIDER || "grok",
+            image_provider: getImageProvider(),
             image_pipeline: env.IMAGE_PIPELINE || "raw",
           }
         : {};
@@ -470,7 +465,7 @@ export async function processChatMessage(input) {
             ? {
                 route_image_generation: true,
                 offer_post_context: true,
-                image_provider: env.IMAGE_PROVIDER || "grok",
+                image_provider: getImageProvider(),
                 image_pipeline: env.IMAGE_PIPELINE || "raw",
               }
             : {}),
@@ -539,7 +534,7 @@ export async function processChatMessage(input) {
           ? {
               route_image_generation: true,
               offer_post_context: true,
-              image_provider: env.IMAGE_PROVIDER || "grok",
+              image_provider: getImageProvider(),
               image_pipeline: env.IMAGE_PIPELINE || "raw",
             }
           : {}),

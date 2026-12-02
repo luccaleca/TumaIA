@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { LOGO_IDENTIDADE_IDEAL_LADO_MAIOR_PX, uploadImagemIdentidade } from "../../../lib/identidadeMarcaUi";
+import { toUserMessage } from "../../../lib/userMessages";
 import ConfirmModal from "../../components/ConfirmModal";
 
 const BTN =
@@ -18,6 +19,7 @@ const BTN =
  *   onReloadMidias?: () => void,
  *   onMsg?: (text: string, kind: 'ok' | 'err') => void,
  *   busy?: boolean,
+ *   compact?: boolean,
  * }} props
  */
 export default function IdentidadeMarcaLogoField({
@@ -30,6 +32,7 @@ export default function IdentidadeMarcaLogoField({
   onReloadMidias,
   onMsg,
   busy: busyParent = false,
+  compact = false,
 }) {
   const inputRef = useRef(null);
   const [busyUpload, setBusyUpload] = useState(false);
@@ -55,7 +58,8 @@ export default function IdentidadeMarcaLogoField({
       onReloadMidias?.();
       onMsg?.("Logo enviada. Salve a identidade para confirmar.", "ok");
     } catch (err) {
-      onMsg?.(err instanceof Error ? err.message : "Falha ao enviar logo.", "err");
+      console.error("IdentidadeMarcaLogoField.upload:", err);
+      onMsg?.(toUserMessage(err, "upload"), "err");
     } finally {
       setBusyUpload(false);
     }
@@ -67,8 +71,59 @@ export default function IdentidadeMarcaLogoField({
     try {
       await onRemove();
     } catch (err) {
-      onMsg?.(err instanceof Error ? err.message : "Falha ao remover logo.", "err");
+      console.error("IdentidadeMarcaLogoField.remove:", err);
+      onMsg?.(toUserMessage(err, "upload"), "err");
     }
+  }
+
+  if (compact) {
+    return (
+      <div className="w-full">
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/jpg,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void uploadFile(file);
+          }}
+        />
+        <div className="flex flex-wrap justify-center gap-2">
+          {canEdit ? (
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-md border border-border bg-surface-elevated px-2 py-1 text-[11px] text-foreground hover:bg-muted disabled:opacity-60"
+              onClick={() => inputRef.current?.click()}
+            >
+              {busyUpload ? "Enviando…" : idMidiaLogo ? "Trocar" : "Enviar logo"}
+            </button>
+          ) : null}
+          {canEdit && idMidiaLogo && onRemove ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setRemoveConfirmOpen(true)}
+              className="text-[11px] text-muted-foreground hover:text-foreground"
+            >
+              Remover
+            </button>
+          ) : null}
+        </div>
+        <ConfirmModal
+          open={removeConfirmOpen}
+          onClose={() => !busy && setRemoveConfirmOpen(false)}
+          title="Remover logo"
+          description="Remover a logo da identidade da marca?"
+          confirmLabel="Remover logo"
+          onConfirm={confirmRemoveLogo}
+          busy={busyParent && !busyUpload}
+          variant="danger"
+        />
+      </div>
+    );
   }
 
   return (

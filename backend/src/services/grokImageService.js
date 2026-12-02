@@ -117,21 +117,18 @@ function resolveResolution() {
  */
 export function friendlyGrokImageError(errMsg) {
   const s = String(errMsg || "").trim();
-  if (!s) return "Falha ao gerar imagem com Grok Imagine.";
+  console.error("grokImage:", s.slice(0, 500));
+  if (!s) return "Não conseguimos gerar a imagem. Tente novamente.";
   if (/billing|payment|quota|insufficient/i.test(s)) {
-    return "Conta xAI sem crédito ou billing bloqueado para imagem. Verifique GROK_ALLOW_BILLING e a chave.";
+    return "Não conseguimos gerar a imagem. Tente novamente mais tarde.";
   }
   if (/api.?key|unauthorized|401/i.test(s)) {
-    return (
-      "Chave da xAI inválida para gerar imagem. " +
-      "CHAT_CLOUD_API_KEY (crsr_…) não autentica api.x.ai — coloque XAI_API_KEY, " +
-      "ou use IMAGE_PROVIDER=replicate."
-    );
+    return "A geração de imagens está temporariamente indisponível.";
   }
   if (/moderation|safety|content.?policy/i.test(s)) {
-    return "A imagem foi bloqueada pela moderação do Grok. Ajuste o pedido ou as referências.";
+    return "A imagem foi bloqueada pela moderação. Ajuste o pedido ou as referências.";
   }
-  return s.length > 280 ? `${s.slice(0, 277)}…` : s;
+  return "Não conseguimos gerar a imagem. Tente novamente.";
 }
 
 /**
@@ -149,7 +146,7 @@ export async function executeGrokImagine(apiKey, data) {
     return { ok: false, status: 400, error: "Prompt vazio.", model };
   }
   if (!String(apiKey || "").trim()) {
-    return { ok: false, status: 503, error: "Chave xAI ausente para Grok Imagine.", model };
+    return { ok: false, status: 503, error: "Não conseguimos gerar a imagem. Tente novamente.", model };
   }
 
   const refs = (data.input_images || []).map((u) => String(u || "").trim()).filter(Boolean).slice(0, 5);

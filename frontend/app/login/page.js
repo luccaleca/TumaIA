@@ -12,6 +12,7 @@ import {
   saveToken,
 } from "../../lib/auth";
 import { normalizePlanoId } from "../../lib/planosCatalog";
+import { toUserMessage } from "../../lib/userMessages";
 import AuthLayout, { AuthField, AuthMessage, AuthPasswordField, AuthSubmitButton } from "../components/AuthLayout";
 
 function LoginForm() {
@@ -60,10 +61,11 @@ function LoginForm() {
         body: JSON.stringify({ email: normalizedEmail, senha: normalizedSenha }),
       });
       if (!result.ok || result.networkError) {
-        const detail =
-          result.networkError?.message ||
-          formatAuthError(result.json) ||
-          "Não foi possível entrar. Verifique e-mail e senha.";
+        const detail = toUserMessage(
+          result.networkError || formatAuthError(result.json) || "Não foi possível entrar. Verifique e-mail e senha.",
+          "auth",
+        );
+        console.error("login:", result.networkError || result.json);
         setMsg(detail);
         setMsgKind("err");
         saveToken(null, null);
@@ -72,7 +74,7 @@ function LoginForm() {
       const token = result.json?.access_token;
       const refreshToken = result.json?.refresh_token;
       if (!token || !refreshToken) {
-        setMsg("Resposta inválida do servidor.");
+        setMsg(toUserMessage(null, "auth"));
         setMsgKind("err");
         saveToken(null, null);
         return;
@@ -80,7 +82,8 @@ function LoginForm() {
       saveToken(token, refreshToken);
       router.push(destAposLogin);
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : String(err));
+      console.error("login:", err);
+      setMsg(toUserMessage(err, "auth"));
       setMsgKind("err");
       saveToken(null, null);
     } finally {

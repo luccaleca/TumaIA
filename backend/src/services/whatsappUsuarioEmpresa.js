@@ -64,7 +64,7 @@ export async function resolveWhatsappUsuarioEmpresa(from) {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    return { ok: false, status: 503, error: "Supabase não configurado.", reason: "no_db" };
+    return { ok: false, status: 503, error: "Serviço temporariamente indisponível. Tente de novo em instantes.", reason: "no_db" };
   }
 
   const { data: users, error: eUsers } = await db

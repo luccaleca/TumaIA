@@ -1,3 +1,5 @@
+import { toUserMessage } from "./userMessages.js";
+
 const TOKEN_KEY = "tuma_demo_access_token";
 const REFRESH_TOKEN_KEY = "tuma_demo_refresh_token";
 const API_BASE_KEY = "tuma_demo_api_base";
@@ -38,8 +40,13 @@ export function normalizeSenhaClient(value) {
 
 export function formatAuthError(json) {
   if (!json || typeof json !== "object") return null;
+  if (json.code === "supabase_unreachable" || Number(json.status) === 401) {
+    return toUserMessage(json.error || json, Number(json.status) === 401 ? "auth" : "network");
+  }
   const err = json.error;
-  if (typeof err === "string" && err.trim() && err.trim() !== "{}") return err;
+  if (typeof err === "string" && err.trim() && err.trim() !== "{}") {
+    return toUserMessage(err, "generic");
+  }
   if (err && typeof err === "object") {
     const fieldErrors = err.fieldErrors;
     if (fieldErrors && typeof fieldErrors === "object") {
@@ -47,18 +54,12 @@ export function formatAuthError(json) {
       for (const v of Object.values(fieldErrors)) {
         if (Array.isArray(v) && typeof v[0] === "string") msgs.push(v[0]);
       }
-      if (msgs.length) return msgs.join(" ");
+      if (msgs.length) return toUserMessage(msgs.join(" "), "generic");
     }
-    if (typeof err.formErrors?.[0] === "string") return err.formErrors[0];
-    try {
-      const str = JSON.stringify(err);
-      if (str && str !== "{}") return str;
-    } catch {
-      return "Erro na requisição";
+    if (typeof err.formErrors?.[0] === "string") {
+      return toUserMessage(err.formErrors[0], "generic");
     }
-  }
-  if (json.code === "supabase_unreachable") {
-    return "Banco de dados Supabase inacessível (projeto pausado ou fora do ar).";
+    return toUserMessage("Erro na requisição", "generic");
   }
   return null;
 }
@@ -135,25 +136,17 @@ async function refreshAccessToken() {
 
 function messageForFetchTimeout(timeoutMs, requestLabel) {
   const label = String(requestLabel || "").trim();
-  if (label === "chat") {
-    return "A IA demorou mais que o limite (até ~15 min). Na primeira mensagem após reiniciar o backend, carregar o índice pode demorar — aguarde e tente de novo. Se persistir, reinicie o backend.";
-  }
-  if (label === "post-context") {
-    return "O resumo demorou mais que o esperado. Tente de novo em instantes.";
-  }
-  if (label === "image-preview") {
-    return "A geração da imagem demorou mais que o limite (cerca de 5 minutos). Aguarde e tente de novo.";
-  }
-  if (label === "image-plan") {
-    return "A verificação do plano de geração demorou demais. Tente de novo em instantes.";
+  if (label === "image-preview" || label === "image-plan") {
+    return toUserMessage("timeout", "image");
   }
   if (label === "identidade") {
-    return "A análise demorou demais. Aguarde um instante e tente de novo.";
+    return toUserMessage("timeout", "identidade");
   }
-  if (timeoutMs > DEFAULT_FETCH_TIMEOUT_MS) {
-    return "A operação demorou demais. Aguarde um instante e tente de novo.";
+  if (label === "chat" || label === "post-context") {
+    return toUserMessage("timeout", "chat");
   }
-  return "Tempo esgotado — verifique se o backend está rodando.";
+  void timeoutMs;
+  return toUserMessage("timeout", "timeout");
 }
 
 export async function authApiFetch(path, opts = {}) {
@@ -196,11 +189,13 @@ export async function authApiFetch(path, opts = {}) {
         networkError: new Error(messageForFetchTimeout(timeoutMs, timeoutLabel)),
       };
     }
-    const friendly =
-      /fetch failed|Failed to fetch|ECONNREFUSED|ENOTFOUND|network/i.test(String(err?.message || ""))
-        ? new Error("Não consegui falar com o servidor. Verifique se o backend está rodando (npm run dev).")
-        : err;
-    return { ok: false, status: 0, json: null, networkError: friendly };
+    console.error("authApiFetch.network:", err);
+    return {
+      ok: false,
+      status: 0,
+      json: null,
+      networkError: new Error(toUserMessage(err, "network")),
+    };
   }
 }
 

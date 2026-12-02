@@ -520,8 +520,14 @@ export default function EmpresaPage() {
     );
   }
 
+  const marcaAtiva = hasEmpresa && !criandoNovaEmpresa && empresaTab === "marca";
+
   return (
-    <main className="rounded-xl border border-border bg-background p-6">
+    <main
+      className={`rounded-xl border border-border bg-background ${
+        marcaAtiva ? "p-3 sm:p-4" : "p-6"
+      }`}
+    >
       {msg ? (
         <p
           className={`mb-4 rounded-lg border px-3 py-2 text-sm ${
@@ -665,6 +671,7 @@ export default function EmpresaPage() {
               empresaId={empresaId}
               canEdit={canEditEmpresa}
               siteEmpresa={String(form.site_empresa || empresaAtiva?.site_empresa || "").trim()}
+              nomeEmpresa={String(form.nome_fantasia || empresaAtiva?.nome_fantasia || "").trim()}
               onEmpresaLogoSynced={() => void refreshEmpresasLista()}
             />
           ) : null}

@@ -1,4 +1,5 @@
-import { env } from "../config.js";
+import { env, getImageProvider } from "../config.js";
+import { toClientError } from "../lib/clientError.js";
 import {
   assertReplicateBillingAllowed,
   assertReplicateBurst,
@@ -18,26 +19,20 @@ export function imageBurstPerMinute() {
 }
 
 export function assertImageBillingAllowed() {
-  const provider = env.IMAGE_PROVIDER || "grok";
+  const provider = getImageProvider();
 
   if (provider === "grok") {
     if (!env.GROK_ALLOW_BILLING) {
-      return {
-        ok: false,
-        status: 503,
-        error:
-          "Geração de imagens (Grok Imagine) desligada. Defina GROK_ALLOW_BILLING=true e XAI_API_KEY.",
-      };
+      console.error("imageBilling: GROK_ALLOW_BILLING desligado");
+      return { ok: false, status: 503, ...toClientError(null, "image", "IMAGE_OFF") };
     }
     if (!resolveGrokImageApiKey()) {
       const hasCrsrOnly = looksLikeCrsrPrefixedApiKey(env.CHAT_CLOUD_API_KEY || "");
-      return {
-        ok: false,
-        status: 503,
-        error: hasCrsrOnly
-          ? "CHAT_CLOUD_API_KEY (crsr_) não gera imagem na xAI. Defina XAI_API_KEY ou IMAGE_PROVIDER=replicate."
-          : "Geração Grok Imagine sem XAI_API_KEY. Ou use IMAGE_PROVIDER=replicate.",
-      };
+      console.error(
+        "imageBilling: chave de imagem ausente",
+        hasCrsrOnly ? "(crsr_ não serve para imagem)" : "",
+      );
+      return { ok: false, status: 503, ...toClientError(null, "image", "IMAGE_CONFIG") };
     }
     return { ok: true };
   }
@@ -47,19 +42,12 @@ export function assertImageBillingAllowed() {
   }
 
   if (!env.OPENAI_ALLOW_BILLING) {
-    return {
-      ok: false,
-      status: 503,
-      error:
-        "Geração de imagens (OpenAI) desligada. Defina OPENAI_ALLOW_BILLING=true e OPENAI_API_KEY no backend.",
-    };
+    console.error("imageBilling: OPENAI_ALLOW_BILLING desligado");
+    return { ok: false, status: 503, ...toClientError(null, "image", "IMAGE_OFF") };
   }
   if (!(env.OPENAI_API_KEY || "").trim()) {
-    return {
-      ok: false,
-      status: 503,
-      error: "Geração de imagem não configurada (OPENAI_API_KEY).",
-    };
+    console.error("imageBilling: OPENAI_API_KEY ausente");
+    return { ok: false, status: 503, ...toClientError(null, "image", "IMAGE_CONFIG") };
   }
   return { ok: true };
 }

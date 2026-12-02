@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authApiFetchWithToken } from "../../../../lib/auth";
+import { toUserMessage } from "../../../../lib/userMessages";
 
 const SUGESTOES_INICIAIS = [
   "Quantas empresas temos cadastradas e qual o status delas?",
@@ -153,7 +154,7 @@ export default function TumaCoreChatSqlPage() {
           {
             id: assistantMsgId,
             role: "assistant",
-            error: err instanceof Error ? err.message : String(err),
+            error: toUserMessage(err, "generic"),
             content: "Erro interno ao processar a consulta.",
           },
         ]);

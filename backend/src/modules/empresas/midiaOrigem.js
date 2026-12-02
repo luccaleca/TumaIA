@@ -4,6 +4,8 @@ export const PASTA_IDENTIDADE_MARCA_NOME = "Identidade da marca";
 export const ORIGEM_UPLOAD_MANUAL = "upload_manual";
 export const ORIGEM_UPLOAD_IDENTIDADE_FOTO = "identidade_marca_foto";
 export const ORIGEM_UPLOAD_IDENTIDADE_LOGO = "identidade_marca_logo";
+/** Posts importados do Instagram — entram no acervo. */
+export const ORIGEM_UPLOAD_INSTAGRAM = "instagram";
 /** Prévia gerada no chat — não listada no acervo; removida ao apagar a conversa. */
 export const ORIGEM_UPLOAD_CHAT_PREVIEW = "chat_preview";
 

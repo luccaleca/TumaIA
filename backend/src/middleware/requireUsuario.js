@@ -1,3 +1,4 @@
+import { toClientError } from "../lib/clientError.js";
 import { getSupabaseAdmin } from "../supabaseAdmin.js";
 
 /**
@@ -12,7 +13,7 @@ export async function requireUsuario(req, res, next) {
 
     const db = getSupabaseAdmin();
     if (!db) {
-      res.status(503).json({ error: "Supabase não configurado no servidor" });
+      res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
       return;
     }
 
@@ -37,9 +38,7 @@ export async function requireUsuario(req, res, next) {
   } catch (e) {
     console.error("requireUsuario:", e);
     if (!res.headersSent) {
-      res.status(500).json({
-        error: e instanceof Error ? e.message : "Falha ao carregar usuário",
-      });
+      res.status(500).json(toClientError(e, "generic", "INTERNAL"));
     }
   }
 }

@@ -7,7 +7,7 @@ async function probeSupabase() {
   const url = env.SUPABASE_URL?.replace(/\/$/, "");
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
-    return { configured: false, ok: false, hint: "SUPABASE_URL ou SERVICE_ROLE_KEY ausentes no .env" };
+    return { configured: false, ok: false, hint: "Serviço de dados não configurado." };
   }
   try {
     const res = await fetch(`${url}/rest/v1/`, {

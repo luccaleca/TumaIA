@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { authApiFetchWithToken, formatAuthError } from "../../../lib/auth";
+import { toUserMessage } from "../../../lib/userMessages";
 import EmpresaLogoAvatar from "./EmpresaLogoAvatar";
 import ConfirmModal from "../../components/ConfirmModal";
 
@@ -62,8 +63,12 @@ export default function EmpresaFotoPerfil({
         body: JSON.stringify({ base64_data: b64, mime_type: mime }),
       });
       if (!result.ok || result.networkError) {
+        console.error("foto-perfil:", result.networkError || result.json);
         notify(
-          result.networkError?.message || formatAuthError(result.json) || "Falha ao enviar a foto.",
+          toUserMessage(
+            result.networkError || formatAuthError(result.json) || "Falha ao enviar a foto.",
+            "upload",
+          ),
           "err",
         );
         return;
@@ -71,7 +76,8 @@ export default function EmpresaFotoPerfil({
       notify("Ícone atualizado.", "ok");
       onUpdated?.();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Erro ao enviar.", "err");
+      console.error("foto-perfil:", err);
+      notify(toUserMessage(err, "upload"), "err");
     } finally {
       setBusy(false);
     }
@@ -87,8 +93,12 @@ export default function EmpresaFotoPerfil({
     setBusy(false);
 
     if (!result.ok || result.networkError) {
+      console.error("foto-perfil remove:", result.networkError || result.json);
       notify(
-        result.networkError?.message || formatAuthError(result.json) || "Falha ao remover a foto.",
+        toUserMessage(
+          result.networkError || formatAuthError(result.json) || "Falha ao remover a foto.",
+          "upload",
+        ),
         "err",
       );
       return;

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { authApiFetchWithToken } from "../../../../lib/auth";
+import { toUserMessage } from "../../../../lib/userMessages";
 import PlataformaPeriodFilter, {
   plataformaRangeQuery,
 } from "../PlataformaPeriodFilter";
@@ -56,7 +57,7 @@ export default function TumaCoreAnalyticsPage() {
     const r = await authApiFetchWithToken(`/plataforma/analytics?${qs}`);
     if (!r.ok) {
       setData(null);
-      setError(r.json?.error || `Falha ao carregar (${r.status || "rede"})`);
+      console.error("tumacore.load:", r.status, r.json); setError(toUserMessage(r.json?.error || r.networkError || "Falha ao carregar.", "generic"));
       setLoading(false);
       return;
     }

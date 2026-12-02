@@ -1,4 +1,5 @@
 import { getApiBase, loadToken } from "./auth";
+import { toUserMessage } from "./userMessages.js";
 
 function triggerBlobDownload(blob, filename) {
   const href = URL.createObjectURL(blob);
@@ -20,10 +21,10 @@ function triggerBlobDownload(blob, filename) {
  */
 export async function downloadGeneratedImage(imageUrl) {
   const url = String(imageUrl || "").trim();
-  if (!url) return { ok: false, error: "URL inválida." };
+  if (!url) return { ok: false, error: "Não encontramos a imagem para baixar." };
 
   const token = loadToken();
-  if (!token) return { ok: false, error: "Sessão não encontrada." };
+  if (!token) return { ok: false, error: toUserMessage(null, "auth") };
 
   const api = `${getApiBase()}/ia/image-download?url=${encodeURIComponent(url)}`;
   try {
@@ -31,14 +32,15 @@ export async function downloadGeneratedImage(imageUrl) {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
-      let msg = "Não foi possível baixar a imagem.";
+      let raw = "Não foi possível baixar a imagem.";
       try {
         const j = await res.json();
-        if (j?.error) msg = String(j.error);
+        if (j?.error) raw = String(j.error);
       } catch {
         /* ignore */
       }
-      return { ok: false, error: msg };
+      console.error("downloadGeneratedImage:", res.status, raw);
+      return { ok: false, error: toUserMessage(raw, "image") };
     }
     const blob = await res.blob();
     const disp = res.headers.get("Content-Disposition") || "";
@@ -47,9 +49,10 @@ export async function downloadGeneratedImage(imageUrl) {
     triggerBlobDownload(blob, filename);
     return { ok: true };
   } catch (err) {
+    console.error("downloadGeneratedImage:", err);
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "Erro ao baixar a imagem.",
+      error: toUserMessage(err, "network"),
     };
   }
 }

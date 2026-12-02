@@ -11,6 +11,7 @@ import {
   detectImageGenerationIntentFromHistory,
 } from "../../../lib/chatDeliveryUi";
 import { buildWagnerPostImageMockResult, isWagnerPostImageMock } from "../../../lib/devChatShortcuts";
+import { showDebugUi, toUserMessage } from "../../../lib/userMessages";
 import {
   findLatestCaptionMessageId,
   isCaptionAssistantMessage,
@@ -55,7 +56,7 @@ import {
 const IMAGE_PREVIEW_TIMEOUT_MS = 310_000;
 /** Salvar conversa durante geração longa de imagem. */
 const SYNC_MENSAGENS_TIMEOUT_MS = 90_000;
-/** Painel imediato ~3s; com Llama no .env até ~32s + margem. */
+/** Painel imediato ~3s; com LLM local opcional o timeout sobe. */
 const POST_CONTEXT_TIMEOUT_MS = 55_000;
 /** Legenda + hashtags (Llama). */
 const POST_CAPTION_TIMEOUT_MS = 55_000;
@@ -82,7 +83,7 @@ function sugestaoHorarioAgendamento() {
 }
 /**
  * POST /ia/chat: boot do worker (Chroma, até ~8 min) + pergunta (até ~6 min) + margem.
- * Alinhar com CHAT_WORKER_* no backend/.env e proxyTimeout no next.config.mjs.
+ * Alinhar com timeouts do worker de chat e proxyTimeout no next.config.mjs.
  */
 const CHAT_IA_TIMEOUT_MS = 900_000;
 const CONFIRM_IMAGE_USER_LINE = "Confirmar e gerar imagem.";
@@ -122,7 +123,10 @@ function friendlyUiActionLabel(action) {
   if (action?.id === "publish_instagram") return "Publicar no Instagram";
   if (action?.id === "schedule_instagram") return "Agendar";
   const label = String(action?.label ?? "").trim();
-  return label.replace(/\s*\(Replicate\s*\/\s*créditos\)\s*/gi, "").trim() || "Continuar";
+  return label
+    .replace(/\s*\(Replicate\s*\/\s*créditos\)\s*/gi, "")
+    .replace(/\s*\((Grok|OpenAI|xAI|Replicate)[^)]*\)\s*/gi, "")
+    .trim() || "Continuar";
 }
 
 /** Texto enviado no chat ao tocar botão pós-imagem (estilo WhatsApp). */
@@ -884,11 +888,22 @@ export default function PainelChatPage() {
 
   function showErr(text) {
     if (errTimer.current) clearTimeout(errTimer.current);
-    setErrMsg(text);
-    if (text)
+    const safe = toUserMessage(text, "generic");
+    if (text && String(text) !== safe) console.error("chat.showErr:", text);
+    setErrMsg(safe);
+    if (safe)
       errTimer.current = setTimeout(() => {
         setErrMsg("");
       }, 6000);
+  }
+
+  function apiErrText(result, fallback = "Algo deu errado. Tente novamente em instantes.", contexto = "generic") {
+    const raw =
+      result?.networkError ||
+      (typeof result?.json?.error === "string" ? result.json.error : null) ||
+      formatAuthError(result?.json) ||
+      fallback;
+    return toUserMessage(raw, contexto);
   }
 
   useEffect(() => {
@@ -1170,16 +1185,12 @@ export default function PainelChatPage() {
             ? result.json.quality_review.summary.trim()
             : "";
         const msg =
-          result.networkError?.message ||
-          (typeof result.json?.error === "string" ? result.json.error : null) ||
           (qualitySummary && result.json?.rejected_preview ? qualitySummary : null) ||
-          formatAuthError(result.json) ||
           (result.status === 422
             ? "A imagem foi barrada na revisão automática. Ajuste o pedido ou tente de novo."
             : null) ||
-          "Não foi possível gerar a imagem agora.";
-        const errText = typeof msg === "string" ? msg : "Erro desconhecido.";
-        return { ok: false, error: String(errText), status: result.status };
+          apiErrText(result, "Não foi possível gerar a imagem agora.", "image");
+        return { ok: false, error: toUserMessage(msg, "image"), status: result.status };
       }
       const urls = Array.isArray(result.json?.image_urls) ? result.json.image_urls.filter(Boolean) : [];
       if (!urls.length) {
@@ -1241,7 +1252,7 @@ export default function PainelChatPage() {
           const msg =
             prop.networkError?.message ||
             (typeof prop.json?.error === "string" ? prop.json.error : formatAuthError(prop.json)) ||
-            "Não foi possível preparar o resumo agora. Tente novamente em instantes.";
+            "Não foi possível preparar o resumo. Tente novamente em instantes.";
           const note = {
             id: newMessageId(),
             role: "assistant",
@@ -1333,7 +1344,7 @@ export default function PainelChatPage() {
         const note = {
           id: newMessageId(),
           role: "assistant",
-          content: err instanceof Error ? err.message : "Erro ao carregar confirmação de contexto.",
+          content: toUserMessage(err, "chat"),
           sources: [],
         };
         const comErro = [...messagesRef.current, note];
@@ -1446,7 +1457,7 @@ export default function PainelChatPage() {
         const errBubble = {
           id: crypto.randomUUID(),
           role: "assistant",
-          content: err instanceof Error ? err.message : "Erro inesperado ao gerar legenda.",
+          content: toUserMessage(err, "chat"),
           sources: [],
         };
         const comErro = [...msgsWithUser, errBubble];
@@ -1520,7 +1531,7 @@ export default function PainelChatPage() {
         const errBubble = {
           id: crypto.randomUUID(),
           role: "assistant",
-          content: err instanceof Error ? err.message : "Erro inesperado ao atualizar legenda.",
+          content: toUserMessage(err, "chat"),
           sources: [],
         };
         const comErro = [...msgsPrepared, errBubble];
@@ -1674,7 +1685,7 @@ export default function PainelChatPage() {
           result.networkError?.message ||
             (typeof result.json?.error === "string" ? result.json.error : null) ||
             formatAuthError(result.json) ||
-            "Não foi possível agendar agora.",
+            "Não foi possível agendar.",
         );
         setActionBusy(null);
         return;
@@ -1828,7 +1839,7 @@ export default function PainelChatPage() {
         const errBubble = {
           id: newMessageId(),
           role: "assistant",
-          content: err instanceof Error ? err.message : "Erro inesperado ao gerar a imagem.",
+          content: toUserMessage(err, "image"),
           sources: [],
         };
         const comErro = [...msgsWithUser, errBubble];
@@ -1859,7 +1870,7 @@ export default function PainelChatPage() {
       closeSlashMenu();
       setSending(true);
       setMessages(msgsComUsuario);
-      if (!isWagnerPostImageMock(question) && !parseTypedDeliveryCommand(question)) {
+      if (!(showDebugUi() && isWagnerPostImageMock(question)) && !parseTypedDeliveryCommand(question)) {
         setArteBriefDraft((prev) => {
           const next = { ...prev };
           if (detectImageGenerationIntent(question) && isWeakArteTheme(next.tema)) {
@@ -1972,7 +1983,7 @@ export default function PainelChatPage() {
         return;
       }
 
-      if (isWagnerPostImageMock(question)) {
+      if (showDebugUi() && isWagnerPostImageMock(question)) {
         const out = buildWagnerPostImageMockResult();
         const contextoLinha = buildImageContextNote(out.contexto);
         const wagnerNote =
@@ -2046,7 +2057,7 @@ export default function PainelChatPage() {
           if (!sourceUrl) {
             setSending(false);
             showErr(
-              "Não encontrei uma imagem gerada para alterar. Gere uma imagem real antes (a simulação wagner não serve de base).",
+              "Não encontrei uma imagem gerada para alterar. Gere uma arte primeiro.",
             );
             return;
           }

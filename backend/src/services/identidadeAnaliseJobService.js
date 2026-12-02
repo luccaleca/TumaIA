@@ -4,7 +4,14 @@ import {
   mergeIdentidadePaletteFields,
   normalizeIdentidadeDados,
 } from "../modules/empresas/identidadeMarca.js";
-import { analisarIdentidadeMarca } from "./identidadeMarcaService.js";
+import { analisarIdentidadeMarca, analisarIdentidadeMarcaLote } from "./identidadeMarcaService.js";
+import {
+  deleteIdentidadeTempIds,
+  readIdentidadeTempImage,
+  saveIdentidadeTempImage,
+} from "./identidadeTempStore.js";
+import { fetchImageBuffer } from "./llamaVisionImage.js";
+import { resolveFetchableImageUrlForMidia } from "./referenceMidiaUrls.js";
 
 const JOB_SELECT = [
   "id_identidade_analise_job",
@@ -22,12 +29,40 @@ const JOB_SELECT = [
   "data_fim",
 ].join(", ");
 
-const jobCreateBody = z.object({
-  midia_ids: z.array(z.string().uuid()).min(1).max(8),
-  inclui_site: z.boolean().optional().default(false),
-  dados_base: z.record(z.string(), z.unknown()).optional().default({}),
-  site_url: z.string().max(500).optional(),
+const jobImageItem = z.object({
+  image_base64: z.string().min(8).max(12_000_000),
+  mime_type: z.string().max(100).optional(),
+  nome_arquivo: z.string().max(200).optional(),
+  legenda: z.string().max(8000).optional(),
 });
+
+const jobCreateBody = z
+  .object({
+    midia_ids: z.array(z.string().uuid()).max(12).optional(),
+    temp_ids: z.array(z.string().uuid()).max(12).optional(),
+    images: z.array(jobImageItem).max(12).optional(),
+    inclui_site: z.boolean().optional().default(false),
+    dados_base: z.record(z.string(), z.unknown()).optional().default({}),
+    site_url: z.string().max(500).optional(),
+    legenda_post: z.string().max(8000).optional(),
+    modo_lote: z.boolean().optional().default(false),
+  })
+  .superRefine((data, ctx) => {
+    const midiaN = Array.isArray(data.midia_ids) ? data.midia_ids.length : 0;
+    const tempN = Array.isArray(data.temp_ids) ? data.temp_ids.length : 0;
+    const imgN = Array.isArray(data.images) ? data.images.length : 0;
+    const fontes = [midiaN > 0, tempN > 0, imgN > 0].filter(Boolean).length;
+    if (fontes !== 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Envie midia_ids OU temp_ids OU images (apenas uma fonte).",
+      });
+      return;
+    }
+    if (midiaN > 0 && midiaN < 1) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "midia_ids vazio." });
+    }
+  });
 
 const TEXT_KEYS = [
   "sobre_empresa",
@@ -86,6 +121,17 @@ function wasIdentidadeAnaliseJobCancelled(idJob) {
   return true;
 }
 
+function tempIdsFromPayload(payload) {
+  const src = payload && typeof payload === "object" ? payload : {};
+  return [...new Set((Array.isArray(src.temp_ids) ? src.temp_ids : []).map((id) => String(id || "").trim()).filter(Boolean))];
+}
+
+async function cleanupJobTemps(idEmpresa, payload) {
+  const ids = tempIdsFromPayload(payload);
+  if (!ids.length) return;
+  await deleteIdentidadeTempIds(idEmpresa, ids).catch(() => {});
+}
+
 async function failIdentidadeAnaliseJob(supabase, row, erro) {
   const idJob = String(row?.id_identidade_analise_job ?? "").trim();
   if (!idJob) return null;
@@ -96,13 +142,15 @@ async function failIdentidadeAnaliseJob(supabase, row, erro) {
     erro: String(erro || "Análise interrompida. Inicie novamente.").trim(),
     data_fim: new Date().toISOString(),
   });
+  await cleanupJobTemps(row.id_empresa, row.payload_json);
   return data;
 }
 
 function cloneItems(items) {
   return Array.isArray(items)
     ? items.map((item) => ({
-        id_midia: String(item?.id_midia ?? "").trim(),
+        id_midia: String(item?.id_midia ?? "").trim() || null,
+        id_temp: String(item?.id_temp ?? "").trim() || null,
         nome: String(item?.nome ?? "").trim(),
         preview_url: String(item?.preview_url ?? "").trim() || null,
         status: String(item?.status ?? "pending").trim() || "pending",
@@ -120,6 +168,7 @@ function normalizeProgress(raw) {
     fotoAtual: Math.max(0, Number(src.fotoAtual) || 0),
     fase: src.fase === "site" ? "site" : src.fase === "foto" ? "foto" : "foto",
     incluiSite: src.incluiSite === true,
+    etapa: String(src.etapa ?? "").trim() || null,
     items,
   };
 }
@@ -170,6 +219,15 @@ export function mergeIdentidadeSugestaoJob(current, sugestao) {
   if (!out.id_midia_logo && inc.id_midia_logo) {
     out.id_midia_logo = inc.id_midia_logo;
   }
+  if ((!Array.isArray(out.layouts) || !out.layouts.length) && Array.isArray(inc.layouts) && inc.layouts.length) {
+    out.layouts = inc.layouts;
+  }
+  if (!out.kit_visual && inc.kit_visual) {
+    out.kit_visual = inc.kit_visual;
+  }
+  if (!out.legenda_referencia && inc.legenda_referencia) {
+    out.legenda_referencia = inc.legenda_referencia;
+  }
   return normalizeIdentidadeDados(out);
 }
 
@@ -202,17 +260,18 @@ async function loadMidiasByIds(supabase, idEmpresa, ids) {
   return clean.map((id) => byId.get(id)).filter(Boolean);
 }
 
-function buildInitialProgress(rows, incluiSite) {
+function buildInitialProgress(items, incluiSite) {
   return {
-    fotoTotal: rows.length,
+    fotoTotal: items.length,
     fotoConcluidas: 0,
     fotoAtual: 0,
     fase: "foto",
     incluiSite,
-    items: rows.map((row) => ({
-      id_midia: String(row.id_midia ?? "").trim(),
-      nome: String(row.nome_exibicao ?? row.nome_arquivo ?? "Imagem").trim() || "Imagem",
-      preview_url: String(row.url_arquivo ?? "").trim() || null,
+    items: items.map((row) => ({
+      id_midia: row.id_midia ? String(row.id_midia).trim() : null,
+      id_temp: row.id_temp ? String(row.id_temp).trim() : null,
+      nome: String(row.nome ?? "Imagem").trim() || "Imagem",
+      preview_url: String(row.preview_url ?? "").trim() || null,
       status: "pending",
       error: null,
     })),
@@ -227,6 +286,57 @@ async function fetchEmpresaAnaliseBase(supabase, idEmpresa) {
     .maybeSingle();
   if (error) throw new Error(error.message);
   return data && typeof data === "object" ? data : null;
+}
+
+/**
+ * @param {string} idEmpresa
+ * @param {Array<{ id_midia?: string | null, id_temp?: string | null }>} items
+ * @param {import("@supabase/supabase-js").SupabaseClient} supabase
+ * @param {'midia' | 'temp'} fonte
+ */
+async function loadAnaliseBuffers(supabase, idEmpresa, items, fonte) {
+  /** @type {Array<{ buffer: Buffer, mime_type: string, nome_arquivo: string, legenda: string, id_midia: string | null }>} */
+  const out = [];
+  if (fonte === "midia") {
+    for (const item of items) {
+      const id = String(item.id_midia || "").trim();
+      if (!id) throw new Error("Item sem id_midia.");
+      const { data: midia, error } = await supabase
+        .from("midia")
+        .select("id_midia, nome_exibicao, nome_arquivo, descricao, tipo_midia, caminho_storage, url_arquivo")
+        .eq("id_empresa", idEmpresa)
+        .eq("id_midia", id)
+        .eq("ativo", true)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!midia) throw new Error("Mídia de referência não encontrada.");
+      const imageUrl = await resolveFetchableImageUrlForMidia(supabase, midia);
+      const { buffer, mime } = await fetchImageBuffer(imageUrl);
+      out.push({
+        buffer,
+        mime_type: mime,
+        nome_arquivo: String(midia.nome_exibicao || midia.nome_arquivo || "Imagem"),
+        legenda: String(midia.descricao || "").trim(),
+        id_midia: id,
+      });
+    }
+    return out;
+  }
+
+  for (const item of items) {
+    const idTemp = String(item.id_temp || "").trim();
+    if (!idTemp) throw new Error("Item sem id_temp.");
+    const temp = await readIdentidadeTempImage(idEmpresa, idTemp);
+    if (!temp) throw new Error("Imagem temporária expirada ou ausente. Busque os posts de novo.");
+    out.push({
+      buffer: temp.buffer,
+      mime_type: temp.mime_type,
+      nome_arquivo: temp.nome_arquivo,
+      legenda: temp.legenda,
+      id_midia: null,
+    });
+  }
+  return out;
 }
 
 async function processIdentidadeAnaliseJob(supabase, row) {
@@ -249,7 +359,6 @@ async function processIdentidadeAnaliseJob(supabase, row) {
       data_inicio: row.data_inicio || new Date().toISOString(),
     });
     if (wasIdentidadeAnaliseJobCancelled(idJob)) {
-      // failIdentidadeAnaliseJob pode ter marcado failed enquanto este update rodava
       try {
         await updateJobRow(supabase, idJob, {
           status: "failed",
@@ -259,6 +368,7 @@ async function processIdentidadeAnaliseJob(supabase, row) {
       } catch {
         /* ignore */
       }
+      await cleanupJobTemps(row.id_empresa, row.payload_json);
       return;
     }
 
@@ -268,43 +378,143 @@ async function processIdentidadeAnaliseJob(supabase, row) {
     let merged = normalizeIdentidadeDados(currentRow.dados_base_json || {});
     let okCount = 0;
     let firstError = null;
+    const legendaPost = typeof payload.legenda_post === "string" ? payload.legenda_post.trim() : "";
+    const fonte = payload.fonte === "midia" ? "midia" : "temp";
+    const useLote =
+      payload.modo_lote === true ||
+      (progress.items.length > 1 && Boolean(legendaPost)) ||
+      progress.items.length >= 2;
 
-    for (let i = 0; i < progress.items.length; i++) {
-      if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
-      const item = progress.items[i];
+    if (useLote && progress.items.length) {
       progress.fase = "foto";
-      progress.fotoAtual = i + 1;
-      progress.items[i] = { ...item, status: "analyzing", error: null };
+      progress.fotoAtual = 1;
+      progress.etapa = "lendo_imagens";
+      for (let i = 0; i < progress.items.length; i++) {
+        progress.items[i] = { ...progress.items[i], status: "analyzing", error: null };
+      }
       currentRow = await updateJobRow(supabase, idJob, { progresso_json: progress });
-
       try {
-        const out = await analisarIdentidadeMarca(
+        const buffers = await loadAnaliseBuffers(supabase, currentRow.id_empresa, progress.items, fonte);
+        const loteOpts =
+          fonte === "midia"
+            ? {
+                midia_ids: progress.items.map((item) => item.id_midia).filter(Boolean),
+                legenda_post: legendaPost,
+                onProgress: async (fase) => {
+                  progress.etapa = String(fase || "");
+                  await updateJobRow(supabase, idJob, { progresso_json: progress });
+                },
+              }
+            : {
+                images: buffers,
+                legenda_post: legendaPost,
+                onProgress: async (fase) => {
+                  progress.etapa = String(fase || "");
+                  await updateJobRow(supabase, idJob, { progresso_json: progress });
+                },
+              };
+        const out = await analisarIdentidadeMarcaLote(
           supabase,
           currentRow.id_empresa,
-          { id_midia: item.id_midia },
+          loteOpts,
           empresaRow,
         );
-        if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+          await cleanupJobTemps(currentRow.id_empresa, payload);
+          return;
+        }
         merged = mergeIdentidadeSugestaoJob(merged, out?.sugestao || {});
-        okCount += 1;
-        progress.items[i] = { ...progress.items[i], status: "done", error: null };
+        okCount = progress.items.length;
         progress.fotoConcluidas = okCount;
+        progress.fotoAtual = progress.fotoTotal;
+        progress.etapa = "pronto";
+        for (let i = 0; i < progress.items.length; i++) {
+          progress.items[i] = { ...progress.items[i], status: "done", error: null };
+        }
         currentRow = await updateJobRow(supabase, idJob, {
           progresso_json: progress,
           dados_resultado_json: merged,
         });
       } catch (err) {
-        if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
-        const msg = err instanceof Error ? err.message : "Erro ao analisar foto.";
-        if (!firstError) firstError = msg;
-        progress.items[i] = { ...progress.items[i], status: "error", error: msg };
-        currentRow = await updateJobRow(supabase, idJob, {
-          progresso_json: progress,
-        });
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+          await cleanupJobTemps(currentRow.id_empresa, payload);
+          return;
+        }
+        const msg = err instanceof Error ? err.message : "Erro ao analisar posts.";
+        firstError = msg;
+        for (let i = 0; i < progress.items.length; i++) {
+          progress.items[i] = { ...progress.items[i], status: "error", error: msg };
+        }
+        currentRow = await updateJobRow(supabase, idJob, { progresso_json: progress });
+      }
+    } else {
+      for (let i = 0; i < progress.items.length; i++) {
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+          await cleanupJobTemps(currentRow.id_empresa, payload);
+          return;
+        }
+        const item = progress.items[i];
+        progress.fase = "foto";
+        progress.fotoAtual = i + 1;
+        progress.items[i] = { ...item, status: "analyzing", error: null };
+        currentRow = await updateJobRow(supabase, idJob, { progresso_json: progress });
+
+        try {
+          let analyseOpts;
+          if (fonte === "midia" && item.id_midia) {
+            analyseOpts = {
+              id_midia: item.id_midia,
+              ...(legendaPost ? { legenda_post: legendaPost } : {}),
+            };
+          } else {
+            const temp = await readIdentidadeTempImage(currentRow.id_empresa, item.id_temp);
+            if (!temp) throw new Error("Imagem temporária expirada ou ausente.");
+            analyseOpts = {
+              image_base64: temp.buffer.toString("base64"),
+              mime_type: temp.mime_type,
+              nome_arquivo: temp.nome_arquivo,
+              ...(legendaPost || temp.legenda
+                ? { legenda_post: legendaPost || temp.legenda }
+                : {}),
+            };
+          }
+          const out = await analisarIdentidadeMarca(
+            supabase,
+            currentRow.id_empresa,
+            analyseOpts,
+            empresaRow,
+          );
+          if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+            await cleanupJobTemps(currentRow.id_empresa, payload);
+            return;
+          }
+          merged = mergeIdentidadeSugestaoJob(merged, out?.sugestao || {});
+          okCount += 1;
+          progress.items[i] = { ...progress.items[i], status: "done", error: null };
+          progress.fotoConcluidas = okCount;
+          currentRow = await updateJobRow(supabase, idJob, {
+            progresso_json: progress,
+            dados_resultado_json: merged,
+          });
+        } catch (err) {
+          if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+            await cleanupJobTemps(currentRow.id_empresa, payload);
+            return;
+          }
+          const msg = err instanceof Error ? err.message : "Erro ao analisar foto.";
+          if (!firstError) firstError = msg;
+          progress.items[i] = { ...progress.items[i], status: "error", error: msg };
+          currentRow = await updateJobRow(supabase, idJob, {
+            progresso_json: progress,
+          });
+        }
       }
     }
 
-    if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
+    if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+      await cleanupJobTemps(currentRow.id_empresa, payload);
+      return;
+    }
 
     const incluiSite = payload.inclui_site === true;
     const siteUrl = typeof payload.site_url === "string" ? payload.site_url.trim() : "";
@@ -319,20 +529,29 @@ async function processIdentidadeAnaliseJob(supabase, row) {
           siteUrl ? { site_url: siteUrl } : {},
           empresaRow,
         );
-        if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+          await cleanupJobTemps(currentRow.id_empresa, payload);
+          return;
+        }
         merged = mergeIdentidadeSugestaoJob(merged, out?.sugestao || {});
         currentRow = await updateJobRow(supabase, idJob, {
           dados_resultado_json: merged,
           progresso_json: progress,
         });
       } catch (err) {
-        if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
+        if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+          await cleanupJobTemps(currentRow.id_empresa, payload);
+          return;
+        }
         const msg = err instanceof Error ? err.message : "Erro ao analisar site.";
         if (!firstError) firstError = msg;
       }
     }
 
-    if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
+    if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+      await cleanupJobTemps(currentRow.id_empresa, payload);
+      return;
+    }
 
     await updateJobRow(supabase, idJob, {
       status: okCount > 0 ? "completed" : "failed",
@@ -341,8 +560,12 @@ async function processIdentidadeAnaliseJob(supabase, row) {
       dados_resultado_json: okCount > 0 ? merged : currentRow.dados_resultado_json,
       data_fim: new Date().toISOString(),
     });
+    await cleanupJobTemps(currentRow.id_empresa, payload);
   } catch (err) {
-    if (wasIdentidadeAnaliseJobCancelled(idJob)) return;
+    if (wasIdentidadeAnaliseJobCancelled(idJob)) {
+      await cleanupJobTemps(row.id_empresa, row.payload_json);
+      return;
+    }
     const msg = err instanceof Error ? err.message : "Falha ao processar job de identidade.";
     try {
       await updateJobRow(supabase, row.id_identidade_analise_job, {
@@ -353,6 +576,7 @@ async function processIdentidadeAnaliseJob(supabase, row) {
     } catch (updateErr) {
       console.error("identidadeAnaliseJob.updateFailure:", updateErr);
     }
+    await cleanupJobTemps(row.id_empresa, row.payload_json);
   } finally {
     runningJobs.delete(String(row.id_identidade_analise_job ?? "").trim());
   }
@@ -452,7 +676,6 @@ export async function createIdentidadeAnaliseJob(supabase, idEmpresa, idUsuario,
 
   const existing = await findActiveIdentidadeAnaliseJob(supabase, idEmpresa);
   if (existing) {
-    // Pedido explícito de nova análise: encerra a anterior e reinicia.
     await failIdentidadeAnaliseJob(
       supabase,
       existing,
@@ -460,20 +683,103 @@ export async function createIdentidadeAnaliseJob(supabase, idEmpresa, idUsuario,
     );
   }
 
-  const rows = await loadMidiasByIds(supabase, idEmpresa, parsed.data.midia_ids);
-  if (!rows.length) {
-    return { ok: false, status: 400, error: "Nenhuma mídia válida foi enviada para análise." };
-  }
-  if (rows.length !== parsed.data.midia_ids.length) {
-    return { ok: false, status: 400, error: "Uma ou mais fotos de análise não existem ou não pertencem a esta empresa." };
+  const body = parsed.data;
+  const midiaIds = Array.isArray(body.midia_ids) ? body.midia_ids : [];
+  let tempIds = Array.isArray(body.temp_ids) ? body.temp_ids : [];
+  const images = Array.isArray(body.images) ? body.images : [];
+
+  /** @type {Array<{ id_midia?: string | null, id_temp?: string | null, nome: string, preview_url: string | null }>} */
+  let progressItems = [];
+  /** @type {'midia' | 'temp'} */
+  let fonte = "midia";
+
+  if (midiaIds.length) {
+    fonte = "midia";
+    const rows = await loadMidiasByIds(supabase, idEmpresa, midiaIds);
+    if (!rows.length) {
+      return { ok: false, status: 400, error: "Nenhuma mídia válida foi enviada para análise." };
+    }
+    if (rows.length !== midiaIds.length) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Uma ou mais fotos de análise não existem ou não pertencem a esta empresa.",
+      };
+    }
+    progressItems = rows.map((row) => ({
+      id_midia: String(row.id_midia ?? "").trim(),
+      id_temp: null,
+      nome: String(row.nome_exibicao ?? row.nome_arquivo ?? "Imagem").trim() || "Imagem",
+      preview_url: String(row.url_arquivo ?? "").trim() || null,
+    }));
+  } else if (images.length) {
+    fonte = "temp";
+    tempIds = [];
+    for (const img of images) {
+      let buffer;
+      try {
+        buffer = Buffer.from(String(img.image_base64 || ""), "base64");
+      } catch {
+        return { ok: false, status: 400, error: "image_base64 inválido." };
+      }
+      if (!buffer.length) {
+        return { ok: false, status: 400, error: "Imagem vazia." };
+      }
+      const saved = await saveIdentidadeTempImage(idEmpresa, {
+        buffer,
+        mime_type: img.mime_type,
+        nome_arquivo: img.nome_arquivo,
+        legenda: img.legenda,
+      });
+      tempIds.push(saved.id_temp);
+      progressItems.push({
+        id_midia: null,
+        id_temp: saved.id_temp,
+        nome: saved.nome_arquivo || "Imagem",
+        preview_url: saved.thumb_url,
+      });
+    }
+  } else {
+    fonte = "temp";
+    for (const idTemp of tempIds) {
+      const temp = await readIdentidadeTempImage(idEmpresa, idTemp);
+      if (!temp) {
+        return {
+          ok: false,
+          status: 400,
+          error: "Uma ou mais imagens temporárias expiraram. Busque o perfil de novo.",
+        };
+      }
+      let thumb_url = null;
+      if (temp.buffer.length < 180_000) {
+        thumb_url = `data:${temp.mime_type};base64,${temp.buffer.toString("base64")}`;
+      }
+      progressItems.push({
+        id_midia: null,
+        id_temp: temp.id_temp,
+        nome: temp.nome_arquivo || "Imagem",
+        preview_url: thumb_url,
+      });
+    }
   }
 
-  const dadosBase = normalizeIdentidadeDados(parsed.data.dados_base || {});
-  const progresso = buildInitialProgress(rows, parsed.data.inclui_site === true);
+  if (!progressItems.length) {
+    return { ok: false, status: 400, error: "Nenhuma imagem válida foi enviada para análise." };
+  }
+
+  const modoLote =
+    body.modo_lote === true || progressItems.length >= 2;
+
+  const dadosBase = normalizeIdentidadeDados(body.dados_base || {});
+  const progresso = buildInitialProgress(progressItems, body.inclui_site === true);
   const payloadJson = {
-    midia_ids: rows.map((row) => String(row.id_midia ?? "").trim()),
-    inclui_site: parsed.data.inclui_site === true,
-    site_url: parsed.data.site_url ? String(parsed.data.site_url).trim() : "",
+    fonte,
+    midia_ids: fonte === "midia" ? progressItems.map((r) => r.id_midia).filter(Boolean) : [],
+    temp_ids: fonte === "temp" ? tempIds : [],
+    inclui_site: body.inclui_site === true,
+    site_url: body.site_url ? String(body.site_url).trim() : "",
+    legenda_post: body.legenda_post ? String(body.legenda_post).trim() : "",
+    modo_lote: modoLote,
   };
 
   const { data, error } = await supabase
@@ -491,6 +797,9 @@ export async function createIdentidadeAnaliseJob(supabase, idEmpresa, idUsuario,
     .select(JOB_SELECT)
     .single();
   if (error) {
+    if (fonte === "temp" && images.length) {
+      await deleteIdentidadeTempIds(idEmpresa, tempIds).catch(() => {});
+    }
     return { ok: false, status: 500, error: error.message };
   }
 

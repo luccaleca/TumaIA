@@ -1,7 +1,29 @@
 import { authApiFetchWithToken } from "./auth";
 import { assignRankedPalette, normalizeHexColor as normalizeHexBrand } from "./brandColorScore.js";
+import { toUserMessage } from "./userMessages.js";
+export {
+  PALETA_CORES_MAX,
+  isValidHexRrggbb,
+  paletteFromDados,
+  dadosFromPalette,
+  addCorNaPaleta,
+  removeCorDaPaleta,
+  setCorNaPaleta,
+  setCorPrincipalNaPaleta,
+  moveCorNaPaleta,
+  nomeAproximadoDaCor,
+  chipsFromCommaText,
+  commaTextFromChips,
+  mergeIdentidadeAposReanalise,
+} from "./identidadeMarcaPalette.js";
+import { normalizeCoresAdicionaisList as normalizeCoresAdicionaisListPalette } from "./identidadeMarcaPalette.js";
 
-export const MAX_FOTOS_IDENTIDADE = 8;
+function throwUserError(err, contexto) {
+  console.error("identidadeMarcaUi:", err);
+  throw new Error(toUserMessage(err, contexto));
+}
+
+export const MAX_FOTOS_IDENTIDADE = 12;
 
 /** Tamanho recomendado para logo nas artes (mínimo 512 px desativado temporariamente). */
 export const LOGO_IDENTIDADE_IDEAL_LADO_MAIOR_PX = 1024;
@@ -48,11 +70,15 @@ export const emptyDados = {
   cor_secundaria: "",
   cores_adicionais: [],
   exemplo_frase_marca: "",
+  frase_marca: "",
   site_url: "",
   id_midia_referencia_analise: null,
   id_midia_logo: null,
   legenda_referencia: "",
   papel_agente: "",
+  layouts: [],
+  kit_visual: null,
+  evidencias: null,
 };
 
 const HEX_RE = /^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$/;
@@ -103,19 +129,226 @@ export const CORES_ADICIONAIS_MAX = 4;
 
 /** @param {unknown} raw */
 export function normalizeCoresAdicionaisList(raw) {
-  const list = Array.isArray(raw) ? raw : [];
-  const out = [];
-  for (const item of list) {
-    const hex = normalizeHexColor(item);
-    if (!hex || out.includes(hex)) continue;
-    out.push(hex);
-    if (out.length >= CORES_ADICIONAIS_MAX) break;
+  return normalizeCoresAdicionaisListPalette(raw);
+}
+
+/** Snapshot estável para dirty-check. @param {Record<string, unknown>} dados */
+export function identitySnapshot(dados) {
+  const d = dadosFromApi(dados);
+  return JSON.stringify({
+    sobre_empresa: d.sobre_empresa,
+    segmento: d.segmento,
+    tom_voz: d.tom_voz,
+    estilo_visual: d.estilo_visual,
+    assinatura_visual: d.assinatura_visual,
+    variacoes_campanha: d.variacoes_campanha,
+    regras_repeticao: d.regras_repeticao,
+    estrategia_cor_campanha: d.estrategia_cor_campanha,
+    evitar: d.evitar,
+    publico: d.publico,
+    cor_primaria: d.cor_primaria,
+    cor_secundaria: d.cor_secundaria,
+    cores_adicionais: d.cores_adicionais,
+    exemplo_frase_marca: d.exemplo_frase_marca,
+    frase_marca: d.frase_marca,
+    id_midia_logo: d.id_midia_logo,
+    papel_agente: d.papel_agente,
+    kit_visual: d.kit_visual,
+    layouts: d.layouts,
+    evidencias: d.evidencias,
+  });
+}
+
+/** Normaliza tipografia (string legada ou objeto). */
+export function tipografiaFromKit(raw) {
+  if (typeof raw === "string") {
+    const descricao = raw.trim();
+    return {
+      descricao: descricao || "Sans-serif moderna",
+      categoria: "sans-serif",
+      peso: "bold",
+      caixa: "normal",
+      sugestoes: [
+        { google_font: "Inter", motivo: "moderna" },
+        { google_font: "Montserrat", motivo: "próxima" },
+        { google_font: "Poppins", motivo: "amigável" },
+      ],
+      escolhida: "Inter",
+      confianca: "baixa",
+    };
   }
-  return out;
+  const src = raw && typeof raw === "object" ? raw : {};
+  const sugestoes = Array.isArray(src.sugestoes)
+    ? src.sugestoes
+        .map((s) =>
+          typeof s === "string"
+            ? { google_font: s, motivo: "" }
+            : {
+                google_font: String(s?.google_font || "").trim(),
+                motivo: String(s?.motivo || "").trim(),
+              },
+        )
+        .filter((s) => s.google_font)
+        .slice(0, 3)
+    : [
+        { google_font: "Inter", motivo: "moderna" },
+        { google_font: "Montserrat", motivo: "próxima" },
+        { google_font: "Poppins", motivo: "amigável" },
+      ];
+  const escolhida =
+    String(src.escolhida || "").trim() || sugestoes[0]?.google_font || "Inter";
+  let confianca = String(src.confianca || "media").toLowerCase();
+  if (confianca === "média") confianca = "media";
+  if (!["alta", "media", "baixa"].includes(confianca)) confianca = "media";
+  return {
+    descricao: String(src.descricao || "").trim() || `${escolhida}, sans-serif`,
+    categoria: String(src.categoria || "sans-serif").trim() || "sans-serif",
+    peso: String(src.peso || "bold").trim() || "bold",
+    caixa: String(src.caixa || "normal").trim() || "normal",
+    sugestoes,
+    escolhida,
+    confianca,
+  };
+}
+
+/** Estilo das fotos (string ou objeto). */
+export function estiloFotoFromKit(raw) {
+  if (typeof raw === "string") {
+    const resumo = raw.trim() || "Fotos do produto em destaque, luz natural";
+    return {
+      resumo,
+      enquadramento: "",
+      angulo: "",
+      iluminacao: "",
+      fundo: "",
+      temperatura_cor: "",
+      presenca: "",
+      edicao_filtros: "",
+      graficos_sobrepostos: "",
+      confianca: "baixa",
+    };
+  }
+  const src = raw && typeof raw === "object" ? raw : {};
+  let confianca = String(src.confianca || "media").toLowerCase();
+  if (confianca === "média") confianca = "media";
+  if (!["alta", "media", "baixa"].includes(confianca)) confianca = "media";
+  return {
+    resumo: String(src.resumo || "").trim() || "Fotos do produto em destaque, luz natural",
+    enquadramento: String(src.enquadramento || "").trim(),
+    angulo: String(src.angulo || "").trim(),
+    iluminacao: String(src.iluminacao || "").trim(),
+    fundo: String(src.fundo || "").trim(),
+    temperatura_cor: String(src.temperatura_cor || "").trim(),
+    presenca: String(src.presenca || "").trim(),
+    edicao_filtros: String(src.edicao_filtros || "").trim(),
+    graficos_sobrepostos: String(src.graficos_sobrepostos || "").trim(),
+    confianca,
+  };
+}
+
+/** Rótulos curtos para cartão de estilo das fotos. */
+export function estiloFotoRotulosUi(estilo) {
+  const e = estiloFotoFromKit(estilo);
+  const labels = [];
+  const push = (v) => {
+    const s = String(v || "").trim();
+    if (s && !labels.includes(s) && labels.length < 6) labels.push(s);
+  };
+  push(e.enquadramento);
+  push(e.iluminacao);
+  push(e.fundo);
+  push(e.presenca);
+  push(e.edicao_filtros);
+  push(e.graficos_sobrepostos);
+  if (!labels.length && e.resumo) {
+    for (const part of e.resumo.split(/[,;/|]+/)) push(part);
+  }
+  if (!labels.length) {
+    return ["Close", "Luz natural", "Fundo claro", "Sem pessoas", "Cores fiéis", "Logo no canto"];
+  }
+  return labels;
+}
+
+/**
+ * @param {Record<string, unknown> | null | undefined} evidencias
+ * @param {string} field
+ */
+export function provaDoCampo(evidencias, field) {
+  const ev = evidencias && typeof evidencias === "object" ? evidencias : {};
+  const total = Number(ev.total_posts) || 0;
+  if (field === "cores" || field.startsWith("#")) {
+    return { posts: [], confianca: "alta", total };
+  }
+  const info = ev[field];
+  if (!info || typeof info !== "object") {
+    return { posts: [], confianca: "media", total };
+  }
+  let confianca = String(info.confianca || "media").toLowerCase();
+  if (confianca === "média") confianca = "media";
+  return {
+    posts: Array.isArray(info.posts) ? info.posts : [],
+    confianca: ["alta", "media", "baixa"].includes(confianca) ? confianca : "media",
+    total,
+  };
+}
+
+/**
+ * @param {Record<string, unknown> | null | undefined} evidencias
+ * @param {string} hex
+ */
+export function provaDaCor(evidencias, hex) {
+  const ev = evidencias && typeof evidencias === "object" ? evidencias : {};
+  const cores = ev.cores && typeof ev.cores === "object" ? ev.cores : {};
+  const key = normalizeHexColor(hex) || String(hex || "").toUpperCase();
+  const info = cores[key] || cores[String(hex || "").toUpperCase()] || null;
+  const total = Number(ev.total_posts) || 12;
+  if (!info) return { posts: [], count: 0, pct: 0, total };
+  const posts = Array.isArray(info.posts) ? info.posts : [];
+  return {
+    posts,
+    count: posts.length || Number(info.count) || 0,
+    pct: Number(info.pct) || 0,
+    total,
+  };
 }
 
 export function dadosFromApi(raw) {
   if (!raw || typeof raw !== "object") return { ...emptyDados };
+  const layouts = Array.isArray(raw.layouts)
+    ? raw.layouts
+        .map((item) => ({
+          nome: String(item?.nome || "").trim(),
+          descricao: String(item?.descricao || "").trim(),
+          espacos_texto: Array.isArray(item?.espacos_texto)
+            ? item.espacos_texto.map((x) => String(x || "").trim()).filter(Boolean)
+            : [],
+        }))
+        .filter((l) => l.nome || l.descricao)
+        .slice(0, 4)
+    : [];
+  let kit = null;
+  if (raw.kit_visual && typeof raw.kit_visual === "object") {
+    kit = {
+      fundo: String(raw.kit_visual.fundo || "").trim(),
+      estilo_foto: estiloFotoFromKit(raw.kit_visual.estilo_foto),
+      tipografia: tipografiaFromKit(raw.kit_visual.tipografia),
+      posicao_logo: String(raw.kit_visual.posicao_logo || "").trim(),
+      hierarquia_texto: String(raw.kit_visual.hierarquia_texto || "").trim(),
+      formato_preco: String(raw.kit_visual.formato_preco || "").trim(),
+    };
+  }
+  const frase =
+    String(raw.exemplo_frase_marca || raw.frase_marca || "").trim() || "";
+  const evidencias =
+    raw.evidencias && typeof raw.evidencias === "object" ? raw.evidencias : null;
+  const kitOk =
+    kit &&
+    (kit.fundo ||
+      kit.posicao_logo ||
+      kit.hierarquia_texto ||
+      kit.formato_preco ||
+      kit.tipografia?.escolhida ||
+      kit.estilo_foto?.resumo);
   return {
     sobre_empresa: raw.sobre_empresa || "",
     segmento: raw.segmento || "",
@@ -130,12 +363,16 @@ export function dadosFromApi(raw) {
     cor_primaria: normalizeHexColor(raw.cor_primaria) || "",
     cor_secundaria: normalizeHexColor(raw.cor_secundaria) || "",
     cores_adicionais: normalizeCoresAdicionaisList(raw.cores_adicionais),
-    exemplo_frase_marca: raw.exemplo_frase_marca || "",
+    exemplo_frase_marca: frase,
+    frase_marca: frase,
     site_url: raw.site_url || "",
     id_midia_referencia_analise: raw.id_midia_referencia_analise || null,
     id_midia_logo: raw.id_midia_logo || null,
     legenda_referencia: raw.legenda_referencia || "",
     papel_agente: String(raw.papel_agente || raw.texto_livre || "").trim(),
+    layouts,
+    kit_visual: kitOk ? kit : null,
+    evidencias,
   };
 }
 
@@ -324,7 +561,7 @@ export async function limparFotosAnaliseIdentidade(empresaId) {
 export async function fetchIdentidadeAnaliseJob(empresaId) {
   const result = await authApiFetchWithToken(`/empresas/${encodeURIComponent(empresaId)}/identidade/analise-job`);
   if (!result.ok || result.networkError) {
-    throw new Error(result.networkError?.message || result.json?.error || "Falha ao consultar análise em andamento.");
+    throwUserError(result.networkError || result.json?.error || "Falha ao consultar análise.", "identidade");
   }
   return result.json?.job || null;
 }
@@ -332,9 +569,18 @@ export async function fetchIdentidadeAnaliseJob(empresaId) {
 /**
  * @param {string} empresaId
  * @param {{
- *   midia_ids: string[],
+ *   midia_ids?: string[],
+ *   temp_ids?: string[],
+ *   images?: Array<{
+ *     image_base64: string,
+ *     mime_type?: string,
+ *     nome_arquivo?: string,
+ *     legenda?: string,
+ *   }>,
  *   inclui_site?: boolean,
  *   site_url?: string,
+ *   legenda_post?: string,
+ *   modo_lote?: boolean,
  *   dados_base?: Record<string, unknown>,
  * }} body
  */
@@ -344,9 +590,12 @@ export async function startIdentidadeAnaliseJob(empresaId, body) {
     body: JSON.stringify(body),
   });
   if (!result.ok || result.networkError) {
-    const err = new Error(
-      result.networkError?.message || result.json?.error || "Falha ao iniciar análise em background.",
+    const msg = toUserMessage(
+      result.networkError || result.json?.error || "Falha ao iniciar análise.",
+      "identidade",
     );
+    console.error("identidadeMarcaUi.startJob:", result.networkError || result.json);
+    const err = new Error(msg);
     err.status = result.status;
     err.job = result.json?.job || null;
     throw err;
@@ -364,31 +613,60 @@ export async function cancelIdentidadeAnaliseJob(empresaId) {
     { method: "POST", body: "{}" },
   );
   if (!result.ok || result.networkError) {
-    throw new Error(
-      result.networkError?.message || result.json?.error || "Falha ao cancelar a análise.",
-    );
+    throwUserError(result.networkError || result.json?.error || "Falha ao cancelar a análise.", "identidade");
   }
   return result.json?.job || null;
 }
 
 /**
- * Upload da identidade. A logo fica salva para artes; fotos de análise ficam ocultas e podem ser reusadas por jobs.
+ * @param {string} empresaId
+ * @param {string} perfil
+ */
+/** Import pode baixar + subir várias imagens; acima do timeout padrão (25s). */
+export const INSTAGRAM_IMPORT_TIMEOUT_MS = 120_000;
+
+export async function importarInstagramIdentidade(empresaId, perfil) {
+  const result = await authApiFetchWithToken(
+    `/empresas/${encodeURIComponent(empresaId)}/identidade/instagram/importar`,
+    {
+      method: "POST",
+      body: JSON.stringify({ perfil }),
+      timeoutMs: INSTAGRAM_IMPORT_TIMEOUT_MS,
+      timeoutLabel: "identidade",
+    },
+  );
+  if (!result.ok || result.networkError) {
+    throwUserError(
+      result.networkError || result.json?.error || "Falha ao importar posts do Instagram.",
+      "instagram",
+    );
+  }
+  return {
+    username: String(result.json?.username || "").trim(),
+    fonte: String(result.json?.fonte || "").trim(),
+    posts: Array.isArray(result.json?.posts) ? result.json.posts : [],
+    sugeridos: Array.isArray(result.json?.sugeridos) ? result.json.sugeridos.map(String) : [],
+  };
+}
+
+/**
+ * Upload da logo da identidade (acervo). Fotos de análise usam `images[]` no job — sem midia.
  * @param {string} empresaId
  * @param {File} file
  * @param {'logo' | 'foto'} [kind]
  */
 export async function uploadImagemIdentidade(empresaId, file, kind = "logo") {
-  const origem_upload = kind === "logo" ? "identidade_marca_logo" : "identidade_marca_foto";
-  if (kind === "logo") {
-    const mime = String(file.type || "").toLowerCase();
-    if (!mime.startsWith("image/")) {
-      throw new Error("Envie uma imagem (PNG, JPG ou WebP).");
-    }
-    const { width, height } = await readImageFileDimensions(file);
-    const dimErr = validateLogoIdentidadeArquivo(width, height);
-    if (dimErr) throw new Error(dimErr);
+  if (kind !== "logo") {
+    throwUserError("Upload de foto de análise inválido.", "upload");
   }
-  return uploadImagemMidiaComOrigem(empresaId, file, { origem_upload });
+  const mime = String(file.type || "").toLowerCase();
+  if (!mime.startsWith("image/")) {
+    throw new Error("Envie uma imagem (PNG, JPG ou WebP).");
+  }
+  const { width, height } = await readImageFileDimensions(file);
+  const dimErr = validateLogoIdentidadeArquivo(width, height);
+  if (dimErr) throw new Error(dimErr);
+  return uploadImagemMidiaComOrigem(empresaId, file, { origem_upload: "identidade_marca_logo" });
 }
 
 /**
@@ -411,12 +689,10 @@ async function uploadImagemMidiaComOrigem(empresaId, file, opts) {
     }),
   });
   if (!result.ok || result.networkError) {
-    throw new Error(
-      result.networkError?.message || result.json?.error || `Falha ao enviar ${file.name}.`,
-    );
+    throwUserError(result.networkError || result.json?.error || "Falha ao enviar arquivo.", "upload");
   }
   const midia = result.json?.midia;
-  if (!midia?.id_midia) throw new Error("Upload sem id da mídia.");
+  if (!midia?.id_midia) throwUserError("Upload incompleto.", "upload");
   return midia;
 }
 

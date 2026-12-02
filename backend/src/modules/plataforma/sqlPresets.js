@@ -47,7 +47,7 @@ export const SQL_PRESETS = [
 function requireDb() {
   const db = getSupabaseAdmin();
   if (!db) {
-    const err = new Error("Supabase não configurado no servidor");
+    const err = new Error("Serviço temporariamente indisponível. Tente de novo em instantes.");
     err.status = 503;
     throw err;
   }

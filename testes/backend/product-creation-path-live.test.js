@@ -144,8 +144,14 @@ async function runCreationPath(message, opts = {}) {
   return { interpret, entities, candidate, resolved, gate, trace };
 }
 
+const LIVE_OLLAMA_OK = isCreationLlmInterpretEnabled() && isCreationLlmOllama();
+
 function caseTest(id, fn) {
-  it(id, async () => {
+  it(id, async (t) => {
+    if (!LIVE_OLLAMA_OK) {
+      t.skip("CHAT_CREATION_LLM_INTERPRET=true + CHAT_CREATION_LLM_PROVIDER=ollama necessários nesta bateria");
+      return;
+    }
     try {
       await fn();
       RESULTS.push({ id, ok: true });

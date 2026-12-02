@@ -83,7 +83,7 @@ r.get("/status", async (_req, res) => {
     res.json({
       enabled: false,
       configured: isWhatsappCloudConfigured(),
-      hint: "Defina WHATSAPP_CLOUD_ENABLED=true no backend/.env",
+      hint: "WhatsApp Cloud está desligado neste ambiente.",
     });
     return;
   }

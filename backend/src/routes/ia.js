@@ -1,3 +1,4 @@
+import { toClientError } from "../lib/clientError.js";
 import { Router } from "express";
 import { z } from "zod";
 import { requireUserJwt } from "../middleware/requireUserJwt.js";
@@ -65,7 +66,7 @@ async function assertEmpresaVinculo(req, idEmpresa) {
   if (!idEmpresa) return { ok: true };
   const db = getSupabaseAdmin();
   if (!db) {
-    return { ok: false, status: 503, error: "Supabase não configurado no servidor" };
+    return { ok: false, status: 503, error: "Serviço temporariamente indisponível. Tente de novo em instantes." };
   }
   const { data: vinculo, error: eV } = await db
     .from("usuario_empresa")
@@ -153,7 +154,7 @@ r.get("/arte-brief-defaults", requireUserJwt, requireUsuario, async (req, res) =
   }
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
   try {
@@ -190,7 +191,7 @@ r.post("/post-context-proposal", requireUserJwt, requireUsuario, async (req, res
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -216,7 +217,7 @@ r.post("/post-context-proposal", requireUserJwt, requireUsuario, async (req, res
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erro ao montar confirmação de contexto";
     const status = err?.status && Number(err.status) >= 400 && Number(err.status) < 600 ? Number(err.status) : 500;
-    res.status(status).json({ error: msg });
+    res.status(status).json(toClientError(msg, "chat", "CHAT"));
   }
 });
 
@@ -236,7 +237,7 @@ r.post("/post-caption", requireUserJwt, requireUsuario, async (req, res) => {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -293,7 +294,7 @@ r.get("/image-download", requireUserJwt, requireUsuario, async (req, res) => {
   } catch (err) {
     clearTimeout(tid);
     const msg = err instanceof Error ? err.message : "Erro ao baixar imagem";
-    res.status(500).json({ error: msg });
+    res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
   }
 });
 
@@ -301,7 +302,7 @@ r.get("/image-download", requireUserJwt, requireUsuario, async (req, res) => {
 r.post("/image-preview", requireUserJwt, requireUsuario, async (req, res) => {
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
   try {
@@ -322,7 +323,7 @@ r.post("/image-preview", requireUserJwt, requireUsuario, async (req, res) => {
 r.post("/image-preview/plan", requireUserJwt, requireUsuario, async (req, res) => {
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
   await handleImageGenerationPlan(req, res, db, assertEmpresaVinculo);
@@ -360,7 +361,7 @@ r.post("/publish-instagram", requireUserJwt, requireUsuario, async (req, res) =>
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -372,7 +373,7 @@ r.post("/publish-instagram", requireUserJwt, requireUsuario, async (req, res) =>
       imageUrl: parsed.data.image_url,
     });
     if (!out.ok) {
-      res.status(out.status || 500).json({ error: out.error, ...(out.graph_response ? { graph: out.graph_response } : {}) });
+      console.error("instagram.publish:", out.error, out.graph_response); res.status(out.status || 500).json(toClientError(out.error, "instagram", "IG_PUBLISH"));
       return;
     }
     res.json({
@@ -426,7 +427,7 @@ r.post("/agendamentos", requireUserJwt, requireUsuario, async (req, res) => {
   }
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
   try {
@@ -445,7 +446,7 @@ r.post("/agendamentos", requireUserJwt, requireUsuario, async (req, res) => {
     res.status(201).json({ agendamento: out.agendamento });
   } catch (err) {
     console.error("[ia/agendamentos]", err);
-    res.status(500).json({ error: err instanceof Error ? err.message : "Erro ao agendar o post." });
+    console.error("route.error:", err); res.status(500).json(toClientError(err, "generic", "INTERNAL"));
   }
 });
 
@@ -462,7 +463,7 @@ r.get("/agendamentos", requireUserJwt, requireUsuario, async (req, res) => {
   }
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
   const out = await listarAgendamentos(db, parsed.data.id_empresa);
@@ -487,7 +488,7 @@ r.post("/agendamentos/:id/cancelar", requireUserJwt, requireUsuario, async (req,
   }
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado no servidor" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
   const out = await cancelarAgendamento(db, { id: params.data.id, idEmpresa: body.data.id_empresa });

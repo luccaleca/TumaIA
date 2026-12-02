@@ -28,7 +28,7 @@ function supabase() {
 r.get("/supabase/ping", async (_req, res) => {
   const db = supabase();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado" });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
   const { data, error } = await db.from("empresa").select("id_empresa").limit(1);
@@ -53,7 +53,7 @@ const gerarConteudoBody = z.object({
 
 async function gerarTextoLlamaJson(prompt) {
   if (!(env.LLAMA_BASE_URL?.trim() || env.LLAMA_MODEL?.trim())) {
-    throw new Error("Configure LLAMA_BASE_URL e/ou LLAMA_MODEL (API OpenAI-compatível, ex. Ollama).");
+    throw new Error("Recurso de texto temporariamente indisponível.");
   }
   return llamaChatCompletionJson(prompt, { temperature: 0.8 });
 }

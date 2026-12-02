@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { authApiFetchWithToken } from "../../../../lib/auth";
+import { toUserMessage } from "../../../../lib/userMessages";
 import PlataformaPeriodFilter, {
   plataformaRangeQuery,
 } from "../PlataformaPeriodFilter";
@@ -51,7 +52,7 @@ export default function TumaCoreClientesPage() {
     );
     if (!r.ok) {
       setData(null);
-      setError(r.json?.error || `Falha ao carregar (${r.status || "rede"})`);
+      console.error("tumacore.load:", r.status, r.json); setError(toUserMessage(r.json?.error || r.networkError || "Falha ao carregar.", "generic"));
       setLoading(false);
       return;
     }
@@ -67,7 +68,7 @@ export default function TumaCoreClientesPage() {
       const qs = plataformaRangeQuery({ period, from, to });
       const r = await authApiFetchWithToken(`/plataforma/clientes/${id}?${qs}`);
       if (!r.ok) {
-        setError(r.json?.error || "Falha ao abrir empresa");
+        console.error("tumacore.open:", r.status, r.json); setError(toUserMessage(r.json?.error || "Não foi possível abrir a empresa.", "generic"));
         setLoadingDetail(false);
         return;
       }

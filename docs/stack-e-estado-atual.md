@@ -17,6 +17,8 @@ Documento de referência para humanos e IAs: **o que existe no código hoje** (m
 | LLM chat | Agente cloud · modelo em `CHAT_CLOUD_MODEL` | `CHAT_CLOUD_API_KEY` + `CHAT_CLOUD_MODEL` |
 | LLM local (legado / opcional) | **Ollama** · `qwen2.5:3b` | Só se `CHAT_LLM_PROVIDER=ollama` |
 | Visão identidade (Marca) | **Mesmo chat cloud** (`CHAT_CLOUD_MODEL`) | `CHAT_CLOUD_API_KEY` — sem `XAI_API_KEY` extra |
+| Import Instagram (Marca) | Business Discovery → instaloader → cache (`@` = fonte da verdade); posts vão para `identidade-tmp` (não `midia`/Storage) | `npm run instagram:cache -- user` |
+| Análise de Marca (fotos/IG) | Job com `midia_ids` (acervo) **ou** `temp_ids` **ou** `images[]` — só a logo grava no acervo | Resíduos antigos `origem_upload=instagram` podem ser apagados no painel Mídias |
 | LLM nuvem (opcional) | OpenRouter | Via env no worker Python |
 | Texto estruturado (Node) | Ollama / Replicate / OpenAI | Proposta de post, legenda (`TEXT_PROVIDER`) |
 | Imagem | **OpenAI gpt-image-2** ou **Replicate** (mesmo modelo) | `IMAGE_PROVIDER`; billing com flag explícita |

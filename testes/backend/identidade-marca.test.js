@@ -12,11 +12,15 @@ import {
   EVITAR_PADRAO_IMAGEM,
   identidadeCompletude,
   isIdentidadeMarcaContexto,
+  normalizeEstiloFotoIdentidade,
   normalizeHexColor,
   normalizeIdentidadeDados,
+  normalizeKitVisualIdentidade,
+  normalizeTipografiaIdentidade,
   partitionContextosIdentidade,
   refineIdentidadeFromAnalysis,
 } from "../../backend/src/modules/empresas/identidadeMarca.js";
+import { mergeIdentidadeAposReanalise } from "../../frontend/lib/identidadeMarcaPalette.js";
 import { rankReferenceMidiaIds } from "../../backend/src/services/referenceMidiaRanking.js";
 import { normalizeWebsiteUrl } from "../../backend/src/services/websiteTextExtract.js";
 
@@ -234,5 +238,130 @@ describe("identidadeAnaliseLlm — mergeBrandPaletteSources", () => {
       pixels: ["#2B1104", "#3E210E"],
     });
     assert.equal(p.cor_primaria, "#14AE46");
+  });
+});
+
+describe("identidadeMarca — tipografia nunca vazia", () => {
+  it("aceita string antiga e preenche Google Font", () => {
+    const t = normalizeTipografiaIdentidade("moderna, limpa, sans-serif");
+    assert.ok(t.escolhida);
+    assert.ok(t.sugestoes.length >= 1);
+    assert.equal(t.confianca, "baixa");
+    assert.match(t.categoria, /sans-serif|serif|display|script/);
+  });
+
+  it("aceita objeto novo", () => {
+    const t = normalizeTipografiaIdentidade({
+      descricao: "Títulos condensados",
+      categoria: "display",
+      sugestoes: [{ google_font: "Oswald", motivo: "impacto" }],
+      escolhida: "Oswald",
+      confianca: "alta",
+    });
+    assert.equal(t.escolhida, "Oswald");
+    assert.equal(t.categoria, "display");
+    assert.equal(t.confianca, "alta");
+  });
+
+  it("fallback quando vazio", () => {
+    const t = normalizeTipografiaIdentidade("");
+    assert.equal(t.escolhida, "Inter");
+    assert.ok(t.descricao);
+  });
+
+  it("refine garante kit_visual.tipografia", () => {
+    const d = refineIdentidadeFromAnalysis(
+      { estilo_visual: "limpo", kit_visual: { tipografia: "clássica elegante" } },
+      { primary: "#111111" },
+    );
+    assert.ok(d.kit_visual?.tipografia?.escolhida);
+    assert.ok(d.kit_visual?.estilo_foto?.resumo);
+  });
+});
+
+describe("identidadeMarca — estilo_foto estruturado", () => {
+  it("aceita string antiga", () => {
+    const e = normalizeEstiloFotoIdentidade("Close do produto, luz natural, fundo claro");
+    assert.ok(e.resumo);
+    assert.match(e.enquadramento || e.resumo, /Close|produto|luz/i);
+  });
+
+  it("aceita objeto e fallback", () => {
+    const e = normalizeEstiloFotoIdentidade({});
+    assert.ok(e.resumo);
+    assert.equal(e.confianca, "baixa");
+  });
+});
+
+describe("identidadeMarca — PUT persiste kit_visual + layouts", () => {
+  it("salvar depois da análise não apaga a fonte", () => {
+    const aposAnalise = normalizeIdentidadeDados({
+      estilo_visual: "limpo",
+      cor_primaria: "#1E3A5F",
+      layouts: [{ nome: "Promoção", descricao: "Foto + preço", espacos_texto: ["preço"] }],
+      kit_visual: {
+        tipografia: {
+          descricao: "Sans moderna",
+          categoria: "sans-serif",
+          escolhida: "Montserrat",
+          sugestoes: [{ google_font: "Montserrat", motivo: "parecida" }],
+          confianca: "media",
+        },
+        estilo_foto: { resumo: "Produto em close", iluminacao: "Luz natural", confianca: "alta" },
+        posicao_logo: "Canto inferior direito",
+        formato_preco: "R$ 00,00",
+      },
+      evidencias: {
+        total_posts: 12,
+        cores: { "#1E3A5F": { posts: [0, 1, 2], pct: 80 } },
+        tipografia: { posts: [0, 1], confianca: "media" },
+      },
+      frase_marca: "Sabor que marca",
+    });
+    assert.equal(aposAnalise.kit_visual.tipografia.escolhida, "Montserrat");
+    assert.equal(aposAnalise.layouts.length, 1);
+    assert.equal(aposAnalise.exemplo_frase_marca, "Sabor que marca");
+
+    // Simula merge do PUT: body parcial antigo (sem kit) NÃO deve ser o caso —
+    // body completo do front deve preservar.
+    const bodyPut = {
+      ...aposAnalise,
+      sobre_empresa: "Loja local",
+    };
+    const saved = normalizeIdentidadeDados(bodyPut);
+    assert.equal(saved.kit_visual.tipografia.escolhida, "Montserrat");
+    assert.equal(saved.layouts[0].nome, "Promoção");
+    assert.ok(saved.evidencias?.cores?.["#1E3A5F"]);
+  });
+
+  it("kit_visual normalizado a partir de strings legadas", () => {
+    const kit = normalizeKitVisualIdentidade({
+      tipografia: "moderna",
+      estilo_foto: "luz natural",
+      posicao_logo: "canto",
+    });
+    assert.ok(kit.tipografia.escolhida);
+    assert.ok(kit.estilo_foto.resumo);
+  });
+});
+
+describe("identidadeMarca — merge preserva edição manual", () => {
+  it("mode manter não sobrescreve tom editado", () => {
+    const current = {
+      tom_voz: "editado à mão",
+      cor_primaria: "#111111",
+      kit_visual: { tipografia: { escolhida: "Inter", descricao: "x", confianca: "alta", sugestoes: [], categoria: "sans-serif", peso: "bold", caixa: "normal" } },
+    };
+    const sug = {
+      tom_voz: "novo da IA",
+      cor_primaria: "#FF0000",
+      kit_visual: { tipografia: { escolhida: "Oswald", descricao: "y", confianca: "alta", sugestoes: [], categoria: "display", peso: "bold", caixa: "normal" } },
+    };
+    const out = mergeIdentidadeAposReanalise(current, sug, {
+      mode: "manter",
+      lockedFields: new Set(["tom_voz", "kit_visual"]),
+    });
+    assert.equal(out.tom_voz, "editado à mão");
+    assert.equal(out.kit_visual.tipografia.escolhida, "Inter");
   });
 });

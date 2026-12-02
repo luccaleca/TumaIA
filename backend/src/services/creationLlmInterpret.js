@@ -279,12 +279,14 @@ function normalizeScenarioAlias(raw) {
 }
 
 /**
- * Chamada LLM (cloud ou ollama). Injável via completeFn nos testes.
+ * Chamada LLM (cloud ou ollama). Injável via completeFn / deps nos testes.
  * @param {{
  *   message: string,
  *   prevState?: ReturnType<typeof emptyCreationState>,
  *   history?: Array<{ role?: string, content?: string }>,
  *   completeFn?: (prompt: string) => Promise<string>,
+ *   promptCloudChatFn?: typeof promptCloudChat,
+ *   llamaChatCompletionJsonFn?: typeof llamaChatCompletionJson,
  * }} input
  */
 export async function requestCreationLlmInterpretation(input) {
@@ -304,7 +306,10 @@ export async function requestCreationLlmInterpretation(input) {
     } else if (!isCreationLlmInterpretEnabled()) {
       return { ok: false, error: "CHAT_CREATION_LLM_INTERPRET desligado", raw: null };
     } else if (!isCreationLlmOllama()) {
-      const out = await promptCloudChat({
+      // Cloud: mesmo motor do chat — sem LLAMA_BASE_URL / Ollama.
+      const cloudFn =
+        typeof input.promptCloudChatFn === "function" ? input.promptCloudChatFn : promptCloudChat;
+      const out = await cloudFn({
         question: prompt,
         history: [],
         nomeFantasia: null,
@@ -313,7 +318,11 @@ export async function requestCreationLlmInterpretation(input) {
       });
       content = String(out?.text || "");
     } else {
-      const out = await llamaChatCompletionJson(prompt, {
+      const llamaFn =
+        typeof input.llamaChatCompletionJsonFn === "function"
+          ? input.llamaChatCompletionJsonFn
+          : llamaChatCompletionJson;
+      const out = await llamaFn(prompt, {
         temperature: 0.1,
         model: String(env.LLAMA_MODEL || env.OLLAMA_CHAT_MODEL || "").trim() || undefined,
         timeoutMs: Math.min(Number(env.CHAT_CREATION_LLM_TIMEOUT_MS || 90_000), 180_000),
@@ -331,9 +340,13 @@ export async function requestCreationLlmInterpretation(input) {
       }
     }
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const error = /ollama|LLAMA_BASE_URL|ECONNREFUSED/i.test(rawMsg)
+      ? "Não foi possível interpretar o briefing agora. Tente de novo em instantes."
+      : rawMsg;
     return {
       ok: false,
-      error: err instanceof Error ? err.message : String(err),
+      error,
       raw: null,
     };
   }
@@ -445,20 +458,21 @@ export async function interpretCreationMessage(input) {
         // Decisão de sistema: código aplica merge (LLM não altera estado direto).
         const next = mergeCreationState(prev, turn, message);
         if (turn.needsProductClarification) {
-          // Não inventar produto no estado.
+          // Não inventar produto nem completar por heurística quando pediu esclarecimento.
           next.produto = prev.produto || "";
-        }
-        // Mensagem com nome concreto: se o estado ficou sem produto, completa pelo determinístico.
-        if (!next.produto) {
-          const det = parseCreationTurn(message);
-          const cand = det.productQuery ? refineProductQuery(det.productQuery) || det.productQuery : "";
-          if (cand && looksLikeProductCandidate(cand)) {
-            next.produto = cand;
+        } else {
+          // Mensagem com nome concreto: se o estado ficou sem produto, completa pelo determinístico.
+          if (!next.produto) {
+            const det = parseCreationTurn(message);
+            const cand = det.productQuery ? refineProductQuery(det.productQuery) || det.productQuery : "";
+            if (cand && looksLikeProductCandidate(cand)) {
+              next.produto = cand;
+            }
           }
-        }
-        // Produto concreto no estado → não manter pedido de esclarecimento.
-        if (next.produto && looksLikeProductCandidate(next.produto) && !isVagueProductReference(message)) {
-          turn.needsProductClarification = false;
+          // Produto concreto no estado → não manter pedido de esclarecimento.
+          if (next.produto && looksLikeProductCandidate(next.produto) && !isVagueProductReference(message)) {
+            turn.needsProductClarification = false;
+          }
         }
         trace.source = "llm";
         trace.state_after = { ...next };

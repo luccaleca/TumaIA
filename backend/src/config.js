@@ -17,6 +17,22 @@ function parseEnvBool(v, defaultVal = false) {
   return defaultVal;
 }
 
+/** Padrão cloud; ollama só se pedido explicitamente. */
+export function resolveChatCreationLlmProvider(raw) {
+  const s = String(raw ?? "cloud").trim().toLowerCase();
+  return s === "ollama" ? "ollama" : "cloud";
+}
+
+/** Padrão replicate (igual .env.example). */
+export function normalizeImageProvider(raw) {
+  const s = String(raw ?? "replicate")
+    .trim()
+    .toLowerCase();
+  if (s === "grok" || s === "openai") return s;
+  if (s === "flux") return "replicate";
+  return "replicate";
+}
+
 const envSchema = z.object({
   PORT: z.coerce.number().default(4000),
   INTERNAL_WEBHOOK_SECRET: z.preprocess(empty, z.string().min(1).optional()),
@@ -114,15 +130,14 @@ const envSchema = z.object({
    */
   CHAT_CREATION_LLM_INTERPRET: z.preprocess((v) => parseEnvBool(v, false), z.boolean()),
   /**
-   * Provider só da interpretação de criação: `ollama` (padrão) ou `cloud`.
+   * Provider só da interpretação de criação: `cloud` (padrão, mesmo motor do chat) ou `ollama`.
    * Independente de CHAT_LLM_PROVIDER do chat conversacional.
    */
-  CHAT_CREATION_LLM_PROVIDER: z.preprocess((v) => {
-    const s = String(v ?? "ollama").trim().toLowerCase();
-    if (s === "cloud") return "cloud";
-    return "ollama";
-  }, z.enum(["ollama", "cloud"])),
-  /** Timeout da interpretação estruturada de criação (ms). Padrão 90s (Ollama local). */
+  CHAT_CREATION_LLM_PROVIDER: z.preprocess(
+    (v) => resolveChatCreationLlmProvider(v),
+    z.enum(["ollama", "cloud"]),
+  ),
+  /** Timeout da interpretação estruturada de criação (ms). Padrão 90s. */
   CHAT_CREATION_LLM_TIMEOUT_MS: z.preprocess(
     (v) => (v === "" || v === undefined ? 90_000 : Number(v)),
     z.number().int().min(5_000).max(180_000),
@@ -154,18 +169,11 @@ const envSchema = z.object({
     z.enum(["compact", "full"]),
   ),
   /**
-   * `grok` (padrão) = Grok Imagine na xAI (CHAT_CLOUD_API_KEY / XAI_API_KEY).
-   * `replicate` = secundário — openai/gpt-image-2 na Replicate.
+   * `replicate` (padrão) = openai/gpt-image-2 na Replicate.
+   * `grok` = Grok Imagine na xAI (XAI_API_KEY / CHAT_CLOUD_API_KEY).
    * `openai` = API direta OpenAI (OPENAI_API_KEY).
    */
-  IMAGE_PROVIDER: z.preprocess((v) => {
-    const s = String(v ?? "grok")
-      .trim()
-      .toLowerCase();
-    if (s === "replicate" || s === "openai") return s;
-    if (s === "flux") return "replicate";
-    return "grok";
-  }, z.enum(["grok", "replicate", "openai"])),
+  IMAGE_PROVIDER: z.preprocess((v) => normalizeImageProvider(v), z.enum(["grok", "replicate", "openai"])),
   /** Alias opcional da chave xAI; se vazio, usa CHAT_CLOUD_API_KEY. */
   XAI_API_KEY: z.preprocess(empty, z.string().min(1).optional()),
   GROK_ALLOW_BILLING: z.preprocess((v) => parseEnvBool(v, false), z.boolean()),
@@ -308,6 +316,8 @@ const envSchema = z.object({
    */
   INSTAGRAM_GRAPH_ACCESS_TOKEN: z.preprocess(empty, z.string().min(1).optional()),
   INSTAGRAM_BUSINESS_ACCOUNT_ID: z.preprocess(empty, z.string().min(1).optional()),
+  /** @ da conta Business conectada — /media só se o perfil pedido for exatamente este. */
+  INSTAGRAM_CONNECTED_USERNAME: z.preprocess(empty, z.string().min(1).max(64).optional()),
   INSTAGRAM_GRAPH_API_VERSION: z.preprocess(
     (v) => (v === "" || v === undefined ? "v21.0" : String(v).trim()),
     z.string().min(2).max(16),
@@ -316,6 +326,16 @@ const envSchema = z.object({
     (v) => (v === "" || v === undefined ? 120_000 : Number(v)),
     z.number().int().min(15_000).max(300_000),
   ),
+  /** Timeout do script instaloader (ms). Padrão 15s. */
+  INSTAGRAM_INSTALOADER_TIMEOUT_MS: z.preprocess(
+    (v) => (v === "" || v === undefined ? 15_000 : Number(v)),
+    z.number().int().min(5_000).max(120_000),
+  ),
+  /**
+   * Em demos: tenta o cache local do @ pedido antes do instaloader.
+   * Nunca usa o cache de outro username.
+   */
+  INSTAGRAM_PREFER_CACHE: z.preprocess((v) => parseEnvBool(v, false), z.boolean()),
   /**
    * Liga o relógio que publica os posts agendados. Desligado por padrão: com o mesmo banco em
    * mais de uma máquina, só a que tiver `AGENDADOR_ATIVO=true` dispara os posts.
@@ -347,12 +367,16 @@ const envSchema = z.object({
 
 export const env = envSchema.parse(process.env);
 
-/** Provider cloud (não-Ollama) para conversa. */
-/** Interpretação de criação usa Ollama por padrão (baterias live sem cloud). */
+/** Interpretação de criação usa cloud por padrão; ollama só se CHAT_CREATION_LLM_PROVIDER=ollama. */
 export function isCreationLlmOllama() {
-  return env.CHAT_CREATION_LLM_PROVIDER !== "cloud";
+  return env.CHAT_CREATION_LLM_PROVIDER === "ollama";
 }
 
 export function isCloudChatLlm() {
   return env.CHAT_LLM_PROVIDER === "cloud";
+}
+
+/** Provider de imagem: padrão replicate (igual .env.example). */
+export function getImageProvider() {
+  return normalizeImageProvider(env.IMAGE_PROVIDER);
 }

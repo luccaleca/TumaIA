@@ -1,3 +1,4 @@
+import { toClientError } from "../../lib/clientError.js";
 import { executarCriacaoConviteAdmin, executarResgateConvite } from "../../modules/empresas/empresaConvites.js";
 import { db } from "../../modules/empresas/shared.js";
 
@@ -10,7 +11,7 @@ export function registerConvitesRoutes(r) {
     try {
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -23,7 +24,7 @@ export function registerConvitesRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.resgatar:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -31,7 +32,7 @@ export function registerConvitesRoutes(r) {
     try {
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -49,7 +50,7 @@ export function registerConvitesRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.createConvite:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 }

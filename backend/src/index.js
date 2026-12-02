@@ -1,5 +1,5 @@
 import { createApp } from "./app.js";
-import { env, isCloudChatLlm } from "./config.js";
+import { env, getImageProvider, isCloudChatLlm } from "./config.js";
 import { ensureChatWorkerReady, shutdownChatWorker } from "./services/chatPythonWorker.js";
 import {
   isWhatsappCloudEnabled,
@@ -14,7 +14,7 @@ import { criarPublicadorWhatsappDeTeste, iniciarAgendador } from "./services/age
 const app = createApp();
 let pararAgendador = null;
 
-const imageProvider = env.IMAGE_PROVIDER || "replicate";
+const imageProvider = getImageProvider();
 if (imageProvider === "grok") {
   if (!resolveGrokImageApiKey()) {
     if (looksLikeCrsrPrefixedApiKey(env.CHAT_CLOUD_API_KEY || "")) {

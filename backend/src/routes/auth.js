@@ -1,3 +1,4 @@
+import { toClientError } from "../lib/clientError.js";
 import { Router } from "express";
 import { randomUUID } from "crypto";
 import {
@@ -32,7 +33,7 @@ r.post("/register", async (req, res) => {
 
     const db = getSupabaseAdmin();
     if (!db) {
-      res.status(503).json({ error: "Supabase não configurado no servidor" });
+      res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
       return;
     }
 
@@ -61,24 +62,26 @@ r.post("/register", async (req, res) => {
         );
       if (unreachable) {
         res.status(503).json({
-          error:
-            "Supabase indisponível ou pausado. Reative o projeto em supabase.com/dashboard.",
-          code: "supabase_unreachable",
+          error: "Não conseguimos conectar. Tente de novo em instantes.",
+          code: "AUTH_UNAVAILABLE",
         });
         return;
       }
-      const msg =
-        !authError.message || authError.message === "{}"
-          ? "Falha ao criar usuário no Auth"
-          : authError.message;
-      const status = /already|duplicate|exists/i.test(msg) ? 409 : 400;
-      res.status(status).json({ error: msg });
+      const raw = String(authError.message || "");
+      const status = /already|duplicate|exists/i.test(raw) ? 409 : 400;
+      res.status(status).json(
+        toClientError(
+          status === 409 ? "Este e-mail já está cadastrado." : "Não foi possível concluir o cadastro.",
+          "generic",
+          status === 409 ? "EMAIL_EXISTS" : "REGISTER_FAILED",
+        ),
+      );
       return;
     }
 
     const userId = authData.user?.id;
     if (!userId) {
-      res.status(500).json({ error: "Auth não retornou id do usuário" });
+      res.status(500).json({ error: "Não foi possível concluir o cadastro. Tente novamente." });
       return;
     }
 
@@ -95,9 +98,8 @@ r.post("/register", async (req, res) => {
       } catch (delErr) {
         console.error("auth.register: rollback após falha em updateUserById", delErr);
       }
-      res.status(500).json({
-        error: `Senha não pôde ser gravada no Auth: ${pwdFixErr.message}`,
-      });
+      console.error("auth.register pwdFix:", pwdFixErr);
+      res.status(500).json(toClientError(null, "generic", "REGISTER_FAILED"));
       return;
     }
 
@@ -118,7 +120,8 @@ r.post("/register", async (req, res) => {
       } catch (delErr) {
         console.error("auth.register: falha ao remover usuário Auth após erro no insert", delErr);
       }
-      res.status(500).json({ error: insertError.message });
+      console.error("auth.register insert:", insertError);
+      res.status(500).json(toClientError(insertError, "generic", "REGISTER_FAILED"));
       return;
     }
 
@@ -153,7 +156,7 @@ r.post("/register", async (req, res) => {
     const msg = e instanceof Error ? e.message : "Erro interno";
     console.error("auth.register:", e);
     if (!res.headersSent) {
-      res.status(500).json({ error: msg });
+      res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   }
 });
@@ -172,10 +175,8 @@ r.post("/login", async (req, res) => {
 
     const anon = getSupabaseAnon();
     if (!anon) {
-      res.status(503).json({
-        error:
-          "Login indisponível: configure SUPABASE_URL e SUPABASE_ANON_KEY no servidor",
-      });
+      console.error("auth.login: anon client ausente");
+      res.status(503).json(toClientError(null, "auth", "AUTH_UNAVAILABLE"));
       return;
     }
 
@@ -202,24 +203,24 @@ r.post("/login", async (req, res) => {
         /fetch failed|network|ECONNREFUSED|ENOTFOUND|getaddrinfo|timeout/i.test(
           String(error.message || ""),
         );
+      if (unreachable) {
+        console.error("auth.login supabase_unreachable:", error);
+      }
       const errorMessage = unreachable
-        ? "Não foi possível alcançar o Supabase Auth (HTTP 504 / projeto pausado ou fora do ar). Reative o projeto em supabase.com/dashboard ou confira o SUPABASE_URL no backend/.env."
-        : !error.message || error.message === "{}"
-          ? "Credenciais inválidas ou erro no Supabase."
-          : error.message;
+        ? "Não conseguimos conectar. Tente de novo em instantes."
+        : !error.message || error.message === "{}" || /\.env|supabase|API_KEY/i.test(String(error.message))
+          ? "E-mail ou senha incorretos."
+          : "E-mail ou senha incorretos.";
       res.status(unreachable ? 503 : 401).json({
         error: errorMessage,
-        ...(typeof error.code === "string" && { code: error.code }),
-        ...(unreachable ? { code: "supabase_unreachable" } : {}),
-        /** Confirma o que o servidor recebeu (não é o hash; ajuda a ver tamanho errado / typo). */
-        received: { email, password_length: senha.length },
+        code: unreachable ? "supabase_unreachable" : "AUTH_FAILED",
       });
       return;
     }
 
     const s = data.session;
     if (!s?.access_token) {
-      res.status(500).json({ error: "Auth não retornou access_token" });
+      res.status(500).json({ error: "Não foi possível entrar agora. Tente novamente." });
       return;
     }
 
@@ -236,7 +237,7 @@ r.post("/login", async (req, res) => {
     const msg = e instanceof Error ? e.message : "Erro interno";
     console.error("auth.login:", e);
     if (!res.headersSent) {
-      res.status(500).json({ error: msg });
+      res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   }
 });
@@ -251,16 +252,14 @@ r.post("/refresh", async (req, res) => {
       typeof refreshTokenRaw === "string" ? refreshTokenRaw.trim() : "";
 
     if (!refreshToken) {
-      res.status(400).json({ error: "refresh_token ausente" });
+      res.status(400).json(toClientError(null, "auth", "REFRESH_MISSING"));
       return;
     }
 
     const anon = getSupabaseAnon();
     if (!anon) {
-      res.status(503).json({
-        error:
-          "Refresh indisponível: configure SUPABASE_URL e SUPABASE_ANON_KEY no servidor",
-      });
+      console.error("auth.refresh: anon client ausente");
+      res.status(503).json(toClientError(null, "auth", "AUTH_UNAVAILABLE"));
       return;
     }
 
@@ -269,16 +268,14 @@ r.post("/refresh", async (req, res) => {
     });
 
     if (error) {
-      res.status(401).json({
-        error: error.message,
-        ...(typeof error.code === "string" && { code: error.code }),
-      });
+      console.error("auth.refresh:", error);
+      res.status(401).json(toClientError(null, "auth", "AUTH_EXPIRED"));
       return;
     }
 
     const s = data.session;
     if (!s?.access_token) {
-      res.status(500).json({ error: "Auth não retornou access_token no refresh" });
+      res.status(500).json({ error: "Não foi possível renovar a sessão. Entre novamente." });
       return;
     }
 
@@ -295,7 +292,7 @@ r.post("/refresh", async (req, res) => {
     const msg = e instanceof Error ? e.message : "Erro interno";
     console.error("auth.refresh:", e);
     if (!res.headersSent) {
-      res.status(500).json({ error: msg });
+      res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   }
 });
@@ -307,7 +304,7 @@ r.get("/me", requireUserJwt, async (req, res) => {
   try {
     const db = getSupabaseAdmin();
     if (!db) {
-      res.status(503).json({ error: "Supabase não configurado no servidor" });
+      res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
       return;
     }
 
@@ -323,7 +320,7 @@ r.get("/me", requireUserJwt, async (req, res) => {
     const msg = e instanceof Error ? e.message : "Erro interno";
     console.error("auth.me:", e);
     if (!res.headersSent) {
-      res.status(500).json({ error: msg });
+      res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   }
 });
@@ -342,7 +339,7 @@ r.patch("/me", requireUserJwt, async (req, res) => {
 
     const db = getSupabaseAdmin();
     if (!db) {
-      res.status(503).json({ error: "Supabase não configurado no servidor" });
+      res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
       return;
     }
 
@@ -358,7 +355,8 @@ r.patch("/me", requireUserJwt, async (req, res) => {
         authUpdate,
       );
       if (authErr) {
-        res.status(400).json({ error: authErr.message });
+        console.error("auth.patchMe auth:", authErr);
+        res.status(400).json(toClientError(authErr, "generic", "PROFILE_UPDATE"));
         return;
       }
     }
@@ -376,12 +374,13 @@ r.patch("/me", requireUserJwt, async (req, res) => {
       .maybeSingle();
 
     if (error) {
-      res.status(500).json({ error: error.message });
+      console.error("auth.patchMe update:", error);
+      res.status(500).json(toClientError(error, "generic", "PROFILE_UPDATE"));
       return;
     }
 
     if (!data) {
-      res.status(404).json({ error: "Perfil não encontrado para este usuário" });
+      res.status(404).json(toClientError("Perfil não encontrado.", "generic", "PROFILE_MISSING"));
       return;
     }
 
@@ -392,7 +391,7 @@ r.patch("/me", requireUserJwt, async (req, res) => {
     const msg = e instanceof Error ? e.message : "Erro interno";
     console.error("auth.patchMe:", e);
     if (!res.headersSent) {
-      res.status(500).json({ error: msg });
+      res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   }
 });
@@ -410,7 +409,7 @@ r.put("/me/empresa-ativa", requireUserJwt, async (req, res) => {
 
     const db = getSupabaseAdmin();
     if (!db) {
-      res.status(503).json({ error: "Supabase não configurado no servidor" });
+      res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
       return;
     }
 
@@ -435,7 +434,7 @@ r.put("/me/empresa-ativa", requireUserJwt, async (req, res) => {
     const msg = e instanceof Error ? e.message : "Erro interno";
     console.error("auth.putEmpresaAtiva:", e);
     if (!res.headersSent) {
-      res.status(500).json({ error: msg });
+      res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   }
 });

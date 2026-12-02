@@ -1,3 +1,4 @@
+import { toClientError } from "../lib/clientError.js";
 import { Router } from "express";
 import { z } from "zod";
 import { requireUserJwt } from "../middleware/requireUserJwt.js";
@@ -23,7 +24,7 @@ async function membroAtivo(db, idEmpresa, idUsuario) {
     .eq("id_usuario", idUsuario)
     .eq("ativo", true)
     .maybeSingle();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.error("route.db:", error); return { ok: false, error: toClientError(error, "generic", "DB").error }; }
   if (!data) return { ok: false, error: null };
   return { ok: true };
 }
@@ -34,7 +35,7 @@ async function getConversaDoUsuario(db, idConversa, idUsuario) {
     .select("id_conversa, id_usuario, id_empresa, titulo, data_atualizacao, data_criacao")
     .eq("id_conversa", idConversa)
     .maybeSingle();
-  if (error) return { data: null, error: error.message };
+  if (error) { console.error("route.db:", error); return { data: null, error: toClientError(error, "generic", "DB").error }; }
   if (!data || data.id_usuario !== idUsuario) return { data: null, error: null };
   return { data, error: null };
 }
@@ -52,7 +53,7 @@ r.get("/conversas", async (req, res) => {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado." });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -73,7 +74,7 @@ r.get("/conversas", async (req, res) => {
     .order("data_atualizacao", { ascending: false });
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    console.error("route.error:", error); res.status(500).json(toClientError(error, "generic", "DB"));
     return;
   }
 
@@ -99,7 +100,7 @@ r.post("/conversas", async (req, res) => {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado." });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -122,7 +123,7 @@ r.post("/conversas", async (req, res) => {
   const { data, error } = await db.from("chat_conversa").insert(insert).select("id_conversa, titulo, data_atualizacao").single();
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    console.error("route.error:", error); res.status(500).json(toClientError(error, "generic", "DB"));
     return;
   }
 
@@ -142,7 +143,7 @@ r.get("/conversas/:idConversa", async (req, res) => {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado." });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -164,7 +165,7 @@ r.get("/conversas/:idConversa", async (req, res) => {
     .order("data_criacao", { ascending: true });
 
   if (e2) {
-    res.status(500).json({ error: e2.message });
+    console.error("route.error:", e2); res.status(500).json(toClientError(e2, "generic", "DB"));
     return;
   }
 
@@ -221,7 +222,7 @@ r.put("/conversas/:idConversa/mensagens", async (req, res) => {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado." });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -241,7 +242,7 @@ r.put("/conversas/:idConversa/mensagens", async (req, res) => {
 
   const { error: delErr } = await db.from("chat_mensagem").delete().eq("id_conversa", idConversa);
   if (delErr) {
-    res.status(500).json({ error: delErr.message });
+    console.error("route.error:", delErr); res.status(500).json(toClientError(delErr, "generic", "DB"));
     return;
   }
 
@@ -261,7 +262,7 @@ r.put("/conversas/:idConversa/mensagens", async (req, res) => {
 
   const { error: insErr } = await db.from("chat_mensagem").insert(linhas);
   if (insErr) {
-    res.status(500).json({ error: insErr.message });
+    console.error("route.error:", insErr); res.status(500).json(toClientError(insErr, "generic", "DB"));
     return;
   }
 
@@ -300,7 +301,7 @@ r.patch("/conversas/:idConversa", async (req, res) => {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado." });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -324,7 +325,7 @@ r.patch("/conversas/:idConversa", async (req, res) => {
     .single();
 
   if (error) {
-    res.status(500).json({ error: error.message });
+    console.error("route.error:", error); res.status(500).json(toClientError(error, "generic", "DB"));
     return;
   }
 
@@ -343,7 +344,7 @@ r.delete("/conversas/:idConversa", async (req, res) => {
 
   const db = getSupabaseAdmin();
   if (!db) {
-    res.status(503).json({ error: "Supabase não configurado." });
+    res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
     return;
   }
 
@@ -370,7 +371,7 @@ r.delete("/conversas/:idConversa", async (req, res) => {
 
   const { error } = await db.from("chat_conversa").delete().eq("id_conversa", idParse.data);
   if (error) {
-    res.status(500).json({ error: error.message });
+    console.error("route.error:", error); res.status(500).json(toClientError(error, "generic", "DB"));
     return;
   }
 

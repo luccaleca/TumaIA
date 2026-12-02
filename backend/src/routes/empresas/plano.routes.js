@@ -1,3 +1,4 @@
+import { toClientError } from "../../lib/clientError.js";
 import { z } from "zod";
 import { db } from "../../modules/empresas/shared.js";
 import { buscarPlanoAtual } from "../../modules/empresas/planoAtualService.js";
@@ -23,7 +24,7 @@ export function registerPlanoRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const out = await buscarPlanoAtual(supabase, {
@@ -34,7 +35,7 @@ export function registerPlanoRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.plano-atual:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -51,7 +52,7 @@ export function registerPlanoRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const out = await ativarPlanoSimulado(supabase, {
@@ -68,7 +69,7 @@ export function registerPlanoRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.plano-simulado:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 }

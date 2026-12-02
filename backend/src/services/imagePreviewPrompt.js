@@ -1,4 +1,4 @@
-import { env } from "../config.js";
+import { env, getImageProvider } from "../config.js";
 import { filterMidiasAcervo } from "../modules/empresas/midiaOrigem.js";
 import {
   buildComposeSceneResumo,
@@ -598,11 +598,11 @@ export function buildImagePreviewContextMeta(
       identidadeDados?.cor_primaria || identidadeDados?.estilo_visual || identidadeDados?.id_midia_logo,
     ),
     prompt_style: pipeline === "raw" ? "raw" : env.IMAGE_PROMPT_STYLE ?? "compact",
-    image_provider: env.IMAGE_PROVIDER || "grok",
+    image_provider: getImageProvider(),
     image_model:
-      env.IMAGE_PROVIDER === "openai"
+      getImageProvider() === "openai"
         ? env.OPENAI_IMAGE_MODEL || "gpt-image-2"
-        : env.IMAGE_PROVIDER === "replicate"
+        : getImageProvider() === "replicate"
           ? "openai/gpt-image-2"
           : env.GROK_IMAGE_MODEL || "grok-imagine-image-2.0",
   };

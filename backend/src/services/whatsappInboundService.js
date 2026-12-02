@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from "../supabaseAdmin.js";
+import { toUserFacingText } from "../lib/clientError.js";
 import { env } from "../config.js";
 import { detectImageGenerationIntentFromHistory } from "./chatDeliveryUi.js";
 import { parseTypedDeliveryCommand } from "./chatDeliveryCommands.js";
@@ -128,7 +129,7 @@ export async function agendarPostPeloWhatsapp(session, body, auth, deps = {}) {
   }
 
   const db = deps.db ?? getSupabaseAdmin();
-  if (!db) return { reply: "Não consegui agendar agora (banco indisponível). Tente de novo.", estado: session.estado, error_code: 503 };
+  if (!db) return { reply: "Não consegui agendar. Tente de novo em instantes.", estado: session.estado, error_code: 503 };
 
   const criar = deps.criar ?? criarAgendamento;
   const out = await criar(db, {
@@ -140,7 +141,7 @@ export async function agendarPostPeloWhatsapp(session, body, auth, deps = {}) {
     agendadaPara: quando.iso,
   });
   if (!out.ok) {
-    return { reply: out.error || "Não foi possível agendar agora.", estado: session.estado, error_code: out.status };
+    return { reply: toUserFacingText(out.error || "Não foi possível agendar.", "generic"), estado: session.estado, error_code: out.status };
   }
 
   const ligado = deps.agendadorLigado ?? env.AGENDADOR_ATIVO;
@@ -183,7 +184,7 @@ async function handleDeliveryCommand(session, body) {
       };
     }
     if (!db) {
-      return { ok: false, status: 503, error: "Supabase não configurado." };
+      return { ok: false, status: 503, error: "Serviço temporariamente indisponível. Tente de novo em instantes." };
     }
 
     const history = session.history.length ? session.history : [{ role: "user", content: body }];
@@ -197,7 +198,7 @@ async function handleDeliveryCommand(session, body) {
     if (!preview.ok) {
       return {
         ok: true,
-        reply: String(preview.error || "Não foi possível gerar a imagem agora. Tente de novo em instantes."),
+        reply: toUserFacingText(preview.error || "Não foi possível gerar a imagem. Tente de novo em instantes.", "image"),
         estado: session.estado,
         error_code: preview.status,
       };
@@ -246,7 +247,7 @@ async function handleDeliveryCommand(session, body) {
 
   if (cmd.type === "generate_caption" || cmd.type === "regenerate_caption") {
     if (!db) {
-      return { ok: false, status: 503, error: "Supabase não configurado." };
+      return { ok: false, status: 503, error: "Serviço temporariamente indisponível. Tente de novo em instantes." };
     }
     if (!session.history.length) {
       return {
@@ -310,7 +311,7 @@ async function handleDeliveryCommand(session, body) {
       };
     }
     if (!db) {
-      return { ok: false, status: 503, error: "Supabase não configurado." };
+      return { ok: false, status: 503, error: "Serviço temporariamente indisponível. Tente de novo em instantes." };
     }
     const storagePath = session.last_image_storage_paths?.[0] || "";
     const imageUrl = session.last_image_urls?.[0] || "";
@@ -333,7 +334,7 @@ async function handleDeliveryCommand(session, body) {
     if (!published.ok) {
       return {
         ok: true,
-        reply: published.error || "Não foi possível publicar no Instagram agora. Tente de novo em instantes.",
+        reply: toUserFacingText(published.error || "Não foi possível publicar no Instagram. Tente de novo em instantes.", "instagram"),
         estado: session.estado,
         error_code: published.status,
       };
@@ -375,7 +376,7 @@ async function handleDeliveryCommand(session, body) {
       };
     }
     if (!db) {
-      return { ok: false, status: 503, error: "Supabase não configurado." };
+      return { ok: false, status: 503, error: "Serviço temporariamente indisponível. Tente de novo em instantes." };
     }
     const preview = await runImagePreviewInternal(db, {
       history: session.history,
@@ -388,7 +389,7 @@ async function handleDeliveryCommand(session, body) {
     if (!preview.ok) {
       return {
         ok: true,
-        reply: String(preview.error || "Não foi possível alterar a imagem."),
+        reply: toUserFacingText(preview.error || "Não foi possível alterar a imagem.", "image"),
         estado: session.estado,
       };
     }

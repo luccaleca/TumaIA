@@ -148,11 +148,11 @@ export async function publishToInstagram(db, input) {
       ok: false,
       status: 503,
       error:
-        "Publicação Instagram sem credenciais. Defina INSTAGRAM_GRAPH_ACCESS_TOKEN e INSTAGRAM_BUSINESS_ACCOUNT_ID no backend/.env.",
+        "Não conseguimos publicar no Instagram. Tente novamente mais tarde.",
     };
   }
   if (!db) {
-    return { ok: false, status: 503, error: "Supabase não configurado." };
+    return { ok: false, status: 503, error: "Serviço temporariamente indisponível. Tente de novo em instantes." };
   }
 
   const caption = String(input.caption || "").trim();
@@ -176,7 +176,7 @@ export async function publishToInstagram(db, input) {
   }
 
   if (!resolved.image_url.startsWith("http")) {
-    return { ok: false, status: 400, error: "image_url precisa ser uma URL pública http(s)." };
+    return { ok: false, status: 400, error: "Não encontramos uma imagem válida para publicar. Gere a arte novamente." };
   }
 
   const timeoutMs = Number(env.INSTAGRAM_PUBLISH_TIMEOUT_MS) || 120_000;

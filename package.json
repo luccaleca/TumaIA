@@ -26,7 +26,8 @@
     "check:replicate": "npm run check:replicate -w tumaia-backend",
     "test:replicate:smoke": "npm run test:replicate:smoke -w tumaia-backend",
     "repertorio:1000": "node backend/scripts/gerar-repertorio-1000.mjs",
-    "repertorio:simular": "node backend/scripts/simular-repertorio-tuma.mjs"
+    "repertorio:simular": "node backend/scripts/simular-repertorio-tuma.mjs",
+    "instagram:cache": "node backend/scripts/instagram-cache-prefetch.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

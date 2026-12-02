@@ -1,3 +1,4 @@
+import { toClientError } from "../../lib/clientError.js";
 import { z } from "zod";
 import {
   PASTA_IDENTIDADE_MARCA_NOME,
@@ -26,7 +27,7 @@ export function registerPastasRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -49,7 +50,7 @@ export function registerPastasRoutes(r) {
         await reparentPastasAcervoOrfas(supabase, idEmpresa.data, idPastaUploadRaiz);
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Erro ao garantir pasta da raiz";
-        res.status(500).json({ error: msg });
+        res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
         return;
       }
 
@@ -76,7 +77,7 @@ export function registerPastasRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.listPastas:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -94,7 +95,7 @@ export function registerPastasRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -116,7 +117,7 @@ export function registerPastasRoutes(r) {
         idPastaPai = await resolvePastaPaiAcervo(supabase, idEmpresa.data, parsed.data.id_pasta_pai ?? null);
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Erro ao resolver pasta pai";
-        res.status(500).json({ error: msg });
+        res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
         return;
       }
       const row = {
@@ -143,7 +144,7 @@ export function registerPastasRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.createPasta:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -161,7 +162,7 @@ export function registerPastasRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -199,7 +200,7 @@ export function registerPastasRoutes(r) {
         idPastaUploadRaiz = await getOrCreatePastaUploadRaiz(supabase, p.data.idEmpresa);
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Erro ao resolver área de trabalho";
-        res.status(500).json({ error: msg });
+        res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
         return;
       }
 
@@ -334,7 +335,7 @@ export function registerPastasRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.patchPasta:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -347,7 +348,7 @@ export function registerPastasRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -369,7 +370,7 @@ export function registerPastasRoutes(r) {
         idPastaUploadRaiz = await getOrCreatePastaUploadRaiz(supabase, p.data.idEmpresa);
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Erro ao resolver área de trabalho";
-        res.status(500).json({ error: msg });
+        res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
         return;
       }
       if (p.data.idPasta === idPastaUploadRaiz) {
@@ -447,7 +448,7 @@ export function registerPastasRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.deletePasta:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 }

@@ -35,7 +35,7 @@ async function llamaChatCompletionFromMessages(messages, options = {}) {
     responseFormatJson = true,
     expectJson = responseFormatJson,
     timeoutMs = LLAMA_FETCH_TIMEOUT_MS,
-    timeoutMessage = "Tempo esgotado aguardando o Llama (Ollama). Verifique se o Ollama está rodando e se o modelo está instalado.",
+    timeoutMessage = "Isso demorou mais do que o esperado. Tente novamente em alguns segundos.",
   } = options;
   const m = (model || env.LLAMA_MODEL || DEFAULT_OLLAMA_CHAT_MODEL).trim();
   const apiKey = (env.LLAMA_API_KEY || "ollama").trim() || "ollama";
@@ -177,6 +177,6 @@ export async function llamaChatCompletionVisionJson(promptText, imageDataUrls, o
     expectJson: true,
     timeoutMs: LLAMA_VISION_FETCH_TIMEOUT_MS,
     timeoutMessage:
-      "Tempo esgotado na análise visual (Ollama). Confira se o modelo de visão está instalado (`ollama pull llava:7b`).",
+      "Isso demorou mais do que o esperado. Tente novamente em alguns segundos.",
   });
 }

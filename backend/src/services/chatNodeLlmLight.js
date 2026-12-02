@@ -39,6 +39,7 @@ export function buildNodeChatLlmPrompt(input) {
     "Português do Brasil, tom de colega, respostas curtas (2 a 5 frases).",
     `Não invente produtos${emp}; use só o contexto abaixo quando existir.`,
     "Não mencione RAG, embeddings, Chroma, Ollama, Supabase ou APIs internas.",
+    "Nunca mencione correções, bugs, versões anteriores, nomes de arquivos internos, extensões ou detalhes técnicos. Responda como um produto pronto, descrevendo só o que o usuário pode fazer.",
     "Interprete linguagem humana sem exigir formulário; pergunte só o que faltar.",
     "Nunca afirme que a imagem foi gerada sem prévia real.",
     "Se pedirem post ou arte com briefing claro, diga que monta o resumo no painel para confirmar.",
@@ -71,12 +72,12 @@ export function nodeChatLlmUnavailableFallback(nomeFantasia = null) {
   const emp = nomeFantasia ? ` da ${nomeFantasia}` : "";
   if (isCloudChatLlm()) {
     return (
-      `Não consegui falar com o agente de chat agora. ` +
+      `Não consegui falar com o assistente. ` +
       `Se quiser um post${emp}, descreva o produto e o que imagina na arte.`
     );
   }
   return (
-    `Não consegui falar com a IA agora (confira se o Ollama está ligado). ` +
+    `Não consegui falar com o assistente. ` +
     `Se quiser um post${emp}, descreva o produto e o que imagina na arte — eu monto o resumo pra você confirmar.`
   );
 }
@@ -148,7 +149,7 @@ export async function runNodeChatLlm(input) {
       temperature: chatMode === "conversa_aberta" ? 0.5 : 0.38,
       timeoutMs,
       timeoutMessage:
-        "Tempo esgotado aguardando o Ollama. Confira LLAMA_BASE_URL e o modelo (ex.: ollama pull qwen2.5:3b).",
+        "Tempo esgotado aguardando o modelo de chat. Tente de novo em instantes.",
     });
     const text = String(out.text || "").trim();
     if (!text) {

@@ -96,6 +96,7 @@ Após editar `instrucoes/*.txt`, reiniciar o backend.
 - Commits em imperativo, curtos (`adiciona…`, `corrige…`); sem 1ª pessoa.
 - Secrets só em `backend/.env` (nunca no Git).
 - UI: labels curtos; textos longos fora da interface.
+- **Copy visível:** ver [`CONTRIBUTING-UI.md`](CONTRIBUTING-UI.md) — nunca citar bug/correção/comportamento antigo na interface.
 - Next.js 16: APIs podem divergir de versões antigas — consultar a doc da versão em `frontend/`.
 
 ## Checklist de PR
@@ -105,6 +106,7 @@ Após editar `instrucoes/*.txt`, reiniciar o backend.
 3. `/internal` ainda protegido
 4. Espelho de interpretação atualizado, se aplicável
 5. Docs de IA coerentes, se mudou prompt/comportamento
+6. Textos visíveis sem “changelog” (checklist em [`CONTRIBUTING-UI.md`](CONTRIBUTING-UI.md))
 
 ## Prioridade do produto (piloto / TCC)
 

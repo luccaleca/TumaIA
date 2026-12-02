@@ -50,11 +50,12 @@ function pruneWindow(timestamps, windowMs) {
  */
 export function assertReplicateBillingAllowed() {
   if (!env.REPLICATE_ALLOW_BILLING) {
+    console.error("replicateUsage: REPLICATE_ALLOW_BILLING desligado");
     return {
       ok: false,
       status: 503,
-      error:
-        "Geração de imagens (Replicate) desligada. Defina REPLICATE_ALLOW_BILLING=true no backend apenas quando quiser permitir débito de créditos. Ajuste REPLICATE_DAILY_SUCCESS_CAP conforme o orçamento (0 = ilimitado).",
+      error: "Não conseguimos gerar a imagem. Tente novamente.",
+      code: "IMAGE_OFF",
     };
   }
   return { ok: true };

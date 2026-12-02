@@ -17,6 +17,7 @@ describe("cloudChatService", () => {
     assert.match(prompt, /FYT/);
     assert.match(prompt, /2 a 4 frases/i);
     assert.match(prompt, /Não mencione APIs/i);
+    assert.match(prompt, /Nunca mencione correções, bugs/i);
     assert.match(prompt, /me ajuda com uma ideia/);
   });
 

@@ -275,7 +275,7 @@ export function criarPublicadorWhatsappDeTeste(opts = {}) {
   return async function publicarNoWhatsappDeTeste(db, { caption, imageStoragePath }) {
     const destino = String(opts.destino ?? env.WHATSAPP_CLOUD_TEST_TO ?? "").trim();
     if (!destino) {
-      return { ok: false, error: "Defina WHATSAPP_CLOUD_TEST_TO no .env para usar o destino de teste." };
+      return { ok: false, error: "Destino de teste do WhatsApp não está configurado." };
     }
     const url = publicUrlForStoragePath(db, imageStoragePath);
     if (!url) return { ok: false, error: "Não foi possível montar a URL pública da imagem." };

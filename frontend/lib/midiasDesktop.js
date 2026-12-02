@@ -4,6 +4,18 @@
  */
 
 /**
+ * Nome amigável do produto no acervo (exibição).
+ * @param {string | null | undefined} name
+ * @param {string | null | undefined} [fallback]
+ */
+export function nomeExibicaoSemExtensao(name, fallback = "") {
+  const raw = String(name ?? "").trim() || String(fallback ?? "").trim();
+  if (!raw) return "";
+  const withoutExt = raw.replace(/\.(jpe?g|png|webp|gif|avif|bmp|svg|heic|heif|mp4|mov|webm)$/i, "");
+  return (withoutExt.trim() || raw).slice(0, 200);
+}
+
+/**
  * @param {string} pastaAtualUi
  * @param {string | null | undefined} pastaUploadRaiz
  */

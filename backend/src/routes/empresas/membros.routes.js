@@ -1,3 +1,4 @@
+import { toClientError } from "../../lib/clientError.js";
 import { z } from "zod";
 import { montarListaMembrosComUsuarios } from "../../modules/empresas/empresaListagem.js";
 import { db, membroParam, patchMembroBody, perfilAcessoPorCargo, getMembroAtivoEmpresa } from "../../modules/empresas/shared.js";
@@ -13,7 +14,7 @@ export function registerMembrosRoutes(r) {
 
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -66,7 +67,7 @@ export function registerMembrosRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.membros:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -85,7 +86,7 @@ export function registerMembrosRoutes(r) {
 
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -129,7 +130,7 @@ export function registerMembrosRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.patchMembro:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -148,7 +149,7 @@ export function registerMembrosRoutes(r) {
 
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -189,7 +190,7 @@ export function registerMembrosRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.deleteMembro:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 }

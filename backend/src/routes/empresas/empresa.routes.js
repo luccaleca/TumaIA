@@ -1,3 +1,4 @@
+import { toClientError } from "../../lib/clientError.js";
 import { z } from "zod";
 import {
   db,
@@ -30,7 +31,7 @@ export function registerEmpresaCoreRoutes(r) {
     try {
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -76,7 +77,7 @@ export function registerEmpresaCoreRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.minhas:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -84,7 +85,7 @@ export function registerEmpresaCoreRoutes(r) {
     try {
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -98,7 +99,7 @@ export function registerEmpresaCoreRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.create:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -116,7 +117,7 @@ export function registerEmpresaCoreRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -158,7 +159,7 @@ export function registerEmpresaCoreRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.fotoPerfilUpload:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -171,7 +172,7 @@ export function registerEmpresaCoreRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
       const { data: membro, error: ePerm } = await getMembroAtivoEmpresa(
@@ -192,12 +193,12 @@ export function registerEmpresaCoreRoutes(r) {
         res.json({ empresa });
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Erro ao remover foto";
-        res.status(500).json({ error: msg });
+        res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.fotoPerfilDelete:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -217,7 +218,7 @@ export function registerEmpresaCoreRoutes(r) {
 
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -263,7 +264,7 @@ export function registerEmpresaCoreRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.patchEmpresa:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -276,7 +277,7 @@ export function registerEmpresaCoreRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -289,7 +290,7 @@ export function registerEmpresaCoreRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.sair:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 
@@ -307,7 +308,7 @@ export function registerEmpresaCoreRoutes(r) {
       }
       const supabase = db();
       if (!supabase) {
-        res.status(503).json({ error: "Supabase não configurado" });
+        res.status(503).json({ error: "Serviço temporariamente indisponível. Tente de novo em instantes." });
         return;
       }
 
@@ -329,7 +330,7 @@ export function registerEmpresaCoreRoutes(r) {
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro interno";
       console.error("empresas.desativar:", e);
-      if (!res.headersSent) res.status(500).json({ error: msg });
+      if (!res.headersSent) res.status(500).json(toClientError(msg, "generic", "INTERNAL"));
     }
   });
 }

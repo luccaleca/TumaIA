@@ -18,6 +18,7 @@ describe("chatNodeLlmLight", () => {
     assert.match(prompt, /FYT/);
     assert.match(prompt, /me dá uma ideia criativa/);
     assert.match(prompt, /Não mencione RAG/i);
+    assert.match(prompt, /Nunca mencione correções, bugs/i);
     assert.match(prompt, /Ollama/i);
   });
 

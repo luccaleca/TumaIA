@@ -330,8 +330,14 @@ function fail(id, detail, trace) {
   throw err;
 }
 
+const LIVE_OLLAMA_OK = isCreationLlmInterpretEnabled() && isCreationLlmOllama();
+
 function caseTest(id, fn) {
-  it(id, async () => {
+  it(id, async (t) => {
+    if (!LIVE_OLLAMA_OK) {
+      t.skip("CHAT_CREATION_LLM_INTERPRET=true + CHAT_CREATION_LLM_PROVIDER=ollama necessários");
+      return;
+    }
     let lastTrace;
     try {
       const out = await fn((trace) => {

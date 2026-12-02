@@ -10,7 +10,6 @@ export const landingImages = {
     height: 5327,
     objectPosition: "70% 30%",
   },
-  // TODO: trocar a capa por uma imagem própria do projeto, se quiser.
   demoCover: {
     src: "https://i.ytimg.com/vi/AvYnII7Twx4/hqdefault.jpg",
     alt: "Capa do vídeo de demonstração do TumaIA",

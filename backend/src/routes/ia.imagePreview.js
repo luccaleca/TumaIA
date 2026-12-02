@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { env } from "../config.js";
+import { env, getImageProvider } from "../config.js";
 import {
   executeGptImage2WithReferences,
   friendlyOpenAiImageError,
@@ -155,7 +155,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     return;
   }
 
-  const provider = env.IMAGE_PROVIDER || "grok";
+  const provider = getImageProvider();
   const pipeline = env.IMAGE_PIPELINE || "raw";
   const productMode = getImageProductMode();
   const idEmpresa = parsed.data.id_empresa;
@@ -218,7 +218,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
   if (isPreviewRevision) {
     if (provider !== "openai" && provider !== "replicate" && provider !== "grok") {
       res.status(503).json({
-        error: "Alteração de prévia requer IMAGE_PROVIDER grok, openai ou replicate.",
+        error: "Não conseguimos alterar a imagem. Tente novamente.",
       });
       return;
     }
@@ -231,7 +231,11 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     if (provider === "grok") {
       const apiKey = resolveGrokImageApiKey();
       if (!apiKey) {
-        res.status(503).json({ error: "CHAT_CLOUD_API_KEY (ou XAI_API_KEY) não configurada." });
+        console.error("ia.imagePreview: chave de imagem ausente (grok)");
+        res.status(503).json({
+          error: "Não conseguimos gerar a imagem. Tente novamente.",
+          code: "IMAGE_CONFIG",
+        });
         return;
       }
       out = await executeGrokImagine(apiKey, {
@@ -241,8 +245,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
       });
       if (!out.ok) {
         res.status(out.status || 500).json({
-          error: friendlyGrokImageError(out.error),
-          raw: out.raw,
+          error: friendlyGrokImageError(out.error),
         });
         return;
       }
@@ -256,7 +259,11 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     } else if (provider === "openai") {
       const apiKey = (env.OPENAI_API_KEY || "").trim();
       if (!apiKey) {
-        res.status(503).json({ error: "OPENAI_API_KEY não configurada." });
+        console.error("ia.imagePreview: OPENAI_API_KEY ausente");
+        res.status(503).json({
+          error: "Não conseguimos gerar a imagem. Tente novamente.",
+          code: "IMAGE_CONFIG",
+        });
         return;
       }
       out = await executeGptImage2WithReferences(apiKey, {
@@ -267,8 +274,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
       });
       if (!out.ok) {
         res.status(out.status || 500).json({
-          error: friendlyOpenAiImageError(out.error),
-          raw: out.raw,
+          error: friendlyOpenAiImageError(out.error),
         });
         return;
       }
@@ -281,7 +287,11 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     } else {
       const token = (env.REPLICATE_API_TOKEN || "").trim();
       if (!token) {
-        res.status(503).json({ error: "REPLICATE_API_TOKEN não configurado." });
+        console.error("ia.imagePreview: REPLICATE_API_TOKEN ausente");
+        res.status(503).json({
+          error: "Não conseguimos gerar a imagem. Tente novamente.",
+          code: "IMAGE_CONFIG",
+        });
         return;
       }
       out = await executeReplicateGptImage2(
@@ -296,8 +306,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
       );
       if (!out.ok) {
         res.status(out.status || 500).json({
-          error: friendlyReplicateGptImage2Error(out.error),
-          raw: out.raw,
+          error: friendlyReplicateGptImage2Error(out.error),
         });
         return;
       }
@@ -310,7 +319,11 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
   } else if (provider === "grok") {
     const apiKey = resolveGrokImageApiKey();
     if (!apiKey) {
-      res.status(503).json({ error: "CHAT_CLOUD_API_KEY (ou XAI_API_KEY) não configurada." });
+      console.error("ia.imagePreview: chave de imagem ausente");
+      res.status(503).json({
+        error: "Não conseguimos gerar a imagem. Tente novamente.",
+        code: "IMAGE_CONFIG",
+      });
       return;
     }
     let promptForProvider = prompt;
@@ -374,8 +387,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
         out.error || out.status,
       );
       res.status(out.status || 500).json({
-        error: friendlyGrokImageError(out.error),
-        raw: out.raw,
+        error: friendlyGrokImageError(out.error),
       });
       return;
     }
@@ -398,7 +410,11 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
   } else if (provider === "openai") {
     const apiKey = (env.OPENAI_API_KEY || "").trim();
     if (!apiKey) {
-      res.status(503).json({ error: "OPENAI_API_KEY não configurada." });
+      console.error("ia.imagePreview: OPENAI_API_KEY ausente");
+      res.status(503).json({
+        error: "Não conseguimos gerar a imagem. Tente novamente.",
+        code: "IMAGE_CONFIG",
+      });
       return;
     }
     let promptForProvider = prompt;
@@ -452,8 +468,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     });
     if (!out.ok) {
       res.status(out.status || 500).json({
-        error: friendlyOpenAiImageError(out.error),
-        raw: out.raw,
+        error: friendlyOpenAiImageError(out.error),
       });
       return;
     }
@@ -469,7 +484,8 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     const token = (env.REPLICATE_API_TOKEN || "").trim();
     if (!token) {
       res.status(503).json({
-        error: "REPLICATE_API_TOKEN não configurado. Configure a geração de imagens no servidor.",
+        error: "Não conseguimos gerar a imagem. Tente novamente.",
+        code: "IMAGE_CONFIG",
       });
       return;
     }
@@ -537,8 +553,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
         out.error || out.status,
       );
       res.status(out.status || 500).json({
-        error: friendlyReplicateGptImage2Error(out.error),
-        raw: out.raw,
+        error: friendlyReplicateGptImage2Error(out.error),
       });
       return;
     }
@@ -547,7 +562,7 @@ export async function handleImagePreview(req, res, db, assertEmpresaVinculo) {
     }
   } else {
     res.status(503).json({
-      error: `IMAGE_PROVIDER=${provider} não suportado. Use grok (padrão), replicate ou openai.`,
+      error: "Não conseguimos gerar a imagem. Tente novamente.",
     });
     return;
   }
